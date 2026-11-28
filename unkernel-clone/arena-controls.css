@@ -1,0 +1,56 @@
+.arena-cursors {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.arena-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  transition: opacity 200ms ease-out;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+
+.arena-cursor[data-visible='1'] {
+  opacity: 1;
+}
+
+.arena-cursor svg {
+  flex: none;
+}
+
+.arena-cursor[data-acting='1'] svg {
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+.arena-cursor-label {
+  margin-top: -2px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: #080808eb;
+  color: currentColor;
+  font: 10px/14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+
+.arena-cursor[data-acting='1'] .arena-cursor-label {
+  opacity: 0.92;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arena-cursor {
+    transition: none;
+  }
+}
