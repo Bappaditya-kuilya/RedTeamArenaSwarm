@@ -14,10 +14,7 @@ import {
   writeWorkspaceFile,
 } from './server/repoManager';
 import { runParallelDebugSwarm } from './server/subagentRunner';
-import {
-  applyAllFixesToFiles,
-  applyDiagnosticFixToContent,
-} from './src/engine/bugAnalyzer';
+import { applyPatchAtomically } from './server/patch';
 import { isAuthorized, isOriginAllowed } from './server/auth';
 import { publicError } from './server/errors';
 import type { CodeDiagnostic } from './src/types/ide';
@@ -169,61 +166,41 @@ app.post('/api/repo/:workspaceId/apply-fix', async (req, res) => {
     };
 
     const before = await readAllTextFiles(meta.dir);
-    const fileContents = before.fileContents;
-    const updatedFiles: Record<string, string> = {};
-    let requestedPatchCount = 0;
+    const result = await applyPatchAtomically({
+      fileContents: before.fileContents,
+      beforeDiagnostics: diagnostics,
+      diagnose: async (contents) =>
+        (await runParallelDebugSwarm(meta.dir, contents, AI_ENABLED)).diagnostics,
+      diagnosticId,
+      applyAll,
+      manualEdit,
+    });
 
-    if (manualEdit && typeof manualEdit.filePath === 'string') {
-      const prev = fileContents[manualEdit.filePath];
-      if (prev !== manualEdit.content) {
-        await writeWorkspaceFile(meta.dir, manualEdit.filePath, manualEdit.content);
-        updatedFiles[manualEdit.filePath] = manualEdit.content;
-        requestedPatchCount = 1;
-      }
-    } else if (applyAll) {
-      const resAll = applyAllFixesToFiles(fileContents, diagnostics);
-      for (const [fp, nextContent] of Object.entries(resAll.updatedFiles)) {
-        if (fileContents[fp] !== undefined && nextContent !== fileContents[fp]) {
-          await writeWorkspaceFile(meta.dir, fp, nextContent);
-          updatedFiles[fp] = nextContent;
-        }
-      }
-      requestedPatchCount = resAll.appliedIds.size;
-    } else if (diagnosticId) {
-      const targetDiag = diagnostics.find((d) => d.id === diagnosticId);
-      if (targetDiag && fileContents[targetDiag.filePath] !== undefined) {
-        const hasPatch = Boolean(targetDiag.suggestedLinePatch || targetDiag.suggestedFilePatch);
-        if (hasPatch) {
-          const nextContent = applyDiagnosticFixToContent(fileContents[targetDiag.filePath], targetDiag);
-          if (nextContent !== fileContents[targetDiag.filePath]) {
-            await writeWorkspaceFile(meta.dir, targetDiag.filePath, nextContent);
-            updatedFiles[targetDiag.filePath] = nextContent;
-            requestedPatchCount = 1;
-          }
-        }
-      }
+    for (const [filePath, content] of Object.entries(result.updatedFiles)) {
+      await writeWorkspaceFile(meta.dir, filePath, content);
+    }
+    for (const [filePath, content] of Object.entries(result.restoredFiles)) {
+      await writeWorkspaceFile(meta.dir, filePath, content);
     }
 
-    // Truthful post-fix state: recompute diff/status and re-scan/verify. Do not mark fixed without evidence.
-    const after = await readAllTextFiles(meta.dir);
-    const verification = await runParallelDebugSwarm(meta.dir, after.fileContents, AI_ENABLED);
     const [gitDiff, fileStatuses] = await Promise.all([
       computeWorkspaceGitDiff(meta.dir),
       getWorkspaceFileStatuses(meta.dir),
     ]);
 
-    const remainingErrors = verification.diagnostics.filter((d) => d.severity === 'error').length;
     console.log(
-      `[apply-fix] workspace=${meta.workspaceId} appliedReal=${Object.keys(updatedFiles).length} requested=${requestedPatchCount} remaining=${verification.diagnostics.length} remainingErrors=${remainingErrors} tscErrors=${verification.tscResult.errorCount} testsFailed=${verification.testResult.failed}`
+      `[apply-fix] workspace=${meta.workspaceId} applied=${result.appliedCount} verification=${result.verification} regression=${result.regression ?? 'none'} remaining=${result.diagnostics.length}`
     );
 
     return res.json({
       workspaceId: meta.workspaceId,
-      appliedCount: Object.keys(updatedFiles).length,
-      updatedFiles,
+      appliedCount: result.appliedCount,
+      updatedFiles: result.updatedFiles,
+      verification: result.verification,
+      regression: result.regression,
       gitDiff,
       fileStatuses,
-      diagnostics: verification.diagnostics,
+      diagnostics: result.diagnostics,
     });
   } catch (err) {
     return res.status(500).json(publicError(err, 'Failed to apply fix.', 'APPLY_FAILED'));

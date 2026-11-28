@@ -121,6 +121,7 @@ export interface ApplyFixResponse {
   gitDiff: string;
   fileStatuses?: Record<string, GitFileStatus>;
   diagnostics: CodeDiagnostic[];
-  verification?: 'server-scan-required' | 'attempted' | 'verified' | 'unfixable';
+  verification?: 'verified' | 'reverted' | 'server-scan-required' | 'attempted' | 'unfixable';
+  regression?: string | null;
 }
 

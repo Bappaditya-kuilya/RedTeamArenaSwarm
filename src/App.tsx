@@ -527,7 +527,7 @@ export default function App() {
           const unfixable = reconciled.diagnostics.filter((d) => d.verificationStatus === 'unfixable').length;
           setAgentOutputLogs((prev) => [
             ...prev.slice(-180),
-            `[apply-fix] server-verified result: applied=${data.appliedCount}, verified=${verified}, unfixable=${unfixable}, remaining=${remaining}`,
+            `[apply-fix] ${data.verification ?? 'verified'}: applied=${data.appliedCount}, verified=${verified}, unfixable=${unfixable}, remaining=${remaining}${data.regression ? ` (${data.regression})` : ''}`,
           ]);
         } else {
           const verifiedScan = await runScanOnWorkspace(mergedWs);
