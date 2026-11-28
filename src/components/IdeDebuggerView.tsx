@@ -13,13 +13,11 @@ import {
   Menu,
   PanelBottom,
   PanelLeft,
-  PanelRight,
   Play,
   RotateCcw,
   Search,
   Terminal,
   Upload,
-  Wrench,
 } from 'lucide-react';
 import {
   buildExplorerTree,
@@ -29,36 +27,22 @@ import {
 import { generateSarifReport } from '../engine/realScanner';
 import type {
   CodeDiagnostic,
-  ComposerPlanStep,
-  CursorAgentState,
-  CursorSpeed,
   DebugRunResponse,
   GitFileStatus,
   WorkspaceSnapshot,
 } from '../types/ide';
-import { ComposerPanel } from './ComposerPanel';
 import { EditorPane } from './EditorPane';
 import { ExplorerTree } from './ExplorerTree';
-import { SwarmCursorsOverlay } from './SwarmCursorsOverlay';
 
 export type SidebarMode = 'explorer' | 'search' | 'scm' | 'problems';
 
 interface IdeDebuggerViewProps {
   workspace: WorkspaceSnapshot | null;
   debugResult: DebugRunResponse | null;
-  cursorAgents: CursorAgentState[];
   agentOutputLogs: string[];
-  streamingFiles: Record<string, boolean>;
-  composerPlan: {
-    prompt: string;
-    summary: string;
-    steps: ComposerPlanStep[];
-  } | null;
   terminalHistory: Array<{ command: string; output: string; exitCode: number }>;
   isImporting: boolean;
   isDebugging: boolean;
-  isSwarmFixing: boolean;
-  isBuildingFeature: boolean;
   isApplying: boolean;
   isRunningCommand: boolean;
   errorMsg: string | null;
@@ -68,14 +52,8 @@ interface IdeDebuggerViewProps {
   secondaryActiveFile: string;
   isSplitOpen: boolean;
   focusedPane: 'primary' | 'secondary';
-  autoFollowAgent: boolean;
-  agentCount: number;
-  cursorSpeed: CursorSpeed;
   primaryReveal?: { filePath: string; line: number; column: number; nonce: number } | null;
   secondaryReveal?: { filePath: string; line: number; column: number; nonce: number } | null;
-  onChangeAgentCount: (count: number) => void;
-  onChangeCursorSpeed: (speed: CursorSpeed) => void;
-  onToggleAutoFollow: () => void;
   onFocusPane: (pane: 'primary' | 'secondary') => void;
   onSelectFile: (
     filePath: string,
@@ -86,13 +64,9 @@ interface IdeDebuggerViewProps {
   onToggleSplit: () => void;
   onCloseSecondaryPane: () => void;
   onImportGitHub: (repoUrl: string) => void;
-  onImportDemo: () => void;
-  onImportWorkspace: () => void;
   onImportCustomFiles: (name: string, files: Array<{ path: string; content: string }>) => void;
   onCreateFile: (filePath: string) => void;
   onRunScanOnly: () => void;
-  onRunSwarmFix: () => void;
-  onRunFeatureBuild: (prompt: string) => void;
   onRunTerminalCommand: (command: string) => void;
   onApplySingleFix: (diagnosticId: string) => void;
   onApplyAllFixes: () => void;
@@ -117,15 +91,10 @@ function downloadTextFile(filename: string, content: string, mimeType: string) {
 export function IdeDebuggerView({
   workspace,
   debugResult,
-  cursorAgents,
   agentOutputLogs,
-  streamingFiles,
-  composerPlan,
   terminalHistory,
   isImporting,
   isDebugging,
-  isSwarmFixing,
-  isBuildingFeature,
   isApplying,
   isRunningCommand,
   errorMsg,
@@ -135,27 +104,17 @@ export function IdeDebuggerView({
   secondaryActiveFile,
   isSplitOpen,
   focusedPane,
-  autoFollowAgent,
-  agentCount,
-  cursorSpeed,
   primaryReveal,
   secondaryReveal,
-  onChangeAgentCount,
-  onChangeCursorSpeed,
-  onToggleAutoFollow,
   onFocusPane,
   onSelectFile,
   onCloseTab,
   onToggleSplit,
   onCloseSecondaryPane,
   onImportGitHub,
-  onImportDemo,
-  onImportWorkspace,
   onImportCustomFiles,
   onCreateFile,
   onRunScanOnly,
-  onRunSwarmFix,
-  onRunFeatureBuild,
   onRunTerminalCommand,
   onApplySingleFix,
   onApplyAllFixes,
@@ -165,7 +124,6 @@ export function IdeDebuggerView({
   const [repoInput, setRepoInput] = useState('califa/swarm-site');
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>('explorer');
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
-  const [rightComposerOpen, setRightComposerOpen] = useState(true);
   const [bottomOpen, setBottomOpen] = useState(true);
   const [bottomTab, setBottomTab] = useState<'problems' | 'output' | 'terminal' | 'diff'>('problems');
 
@@ -179,7 +137,6 @@ export function IdeDebuggerView({
   const [terminalCmdInput, setTerminalCmdInput] = useState('');
   const [copiedDiff, setCopiedDiff] = useState(false);
 
-  const workbenchCanvasRef = useRef<HTMLDivElement | null>(null);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
   const outputEndRef = useRef<HTMLDivElement | null>(null);
   const terminalEndRef = useRef<HTMLDivElement | null>(null);
@@ -326,15 +283,9 @@ export function IdeDebuggerView({
   const openWarningCount = diagnostics.filter((d) => !d.fixed && d.severity !== 'error').length;
   const fixedCount = diagnostics.filter((d) => d.fixed).length;
   const changedFilesCount = Object.keys(fileStatuses).length;
-  const isTaskRunning = isSwarmFixing || isBuildingFeature;
-  const activeFixingAgents = cursorAgents.filter((a) =>
-    ['scanning', 'navigating', 'writing', 'editing', 'verifying'].includes(a.status)
-  ).length;
-  const busy = isDebugging || isSwarmFixing || isBuildingFeature || isApplying || isImporting;
-
   const focusedFilePath =
     focusedPane === 'secondary' && isSplitOpen ? secondaryActiveFile : primaryActiveFile;
-  const focusedCursor = cursorAgents.find((a) => a.filePath === focusedFilePath);
+  const busy = isDebugging || isApplying || isImporting;
 
   const verificationOutcomes = (() => {
     if (!debugResult) return null;
@@ -357,10 +308,7 @@ export function IdeDebuggerView({
     'bg-[#3c3c3c] border border-[#3c3c3c] text-[#cccccc] placeholder:text-[#858585] focus:outline-none focus:border-[#007acc] rounded-sm';
 
   return (
-    <div
-      ref={workbenchCanvasRef}
-      className="relative h-screen w-screen flex flex-col bg-[#1e1e1e] text-[#cccccc] overflow-hidden select-none"
-    >
+    <div className="relative h-screen w-screen flex flex-col bg-[#1e1e1e] text-[#cccccc] overflow-hidden select-none">
       {/* Title / Command bar */}
       <header className="bg-[#3c3c3c] border-b border-[#2b2b2b] shrink-0">
         <div className="h-[35px] px-2 flex items-center justify-between gap-2">
@@ -371,13 +319,6 @@ export function IdeDebuggerView({
               <span className="text-[#969696]">—</span>
               <span className="text-[#969696] truncate">{workspace?.repoName ?? 'No Folder Opened'}</span>
             </div>
-            <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] ${
-                isTaskRunning ? 'bg-[#094771] text-[#ffffff]' : 'bg-[#2d2d2d] text-[#969696]'
-              }`}
-            >
-              {isTaskRunning ? 'Working' : 'Idle'}
-            </span>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
@@ -402,17 +343,6 @@ export function IdeDebuggerView({
               }`}
             >
               <PanelBottom className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Toggle Secondary Side Bar"
-              title="Toggle Secondary Side Bar"
-              onClick={() => setRightComposerOpen((p) => !p)}
-              className={`w-7 h-7 rounded inline-flex items-center justify-center transition-colors ${
-                rightComposerOpen ? 'text-[#ffffff] bg-[#505050]' : 'text-[#cccccc] hover:bg-[#505050]'
-              }`}
-            >
-              <PanelRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -456,22 +386,6 @@ export function IdeDebuggerView({
                 <Upload className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                 Upload
               </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onImportDemo}
-                className="h-[28px] px-2.5 text-[12px] rounded-sm bg-[#3c3c3c] hover:bg-[#4c4c4c] text-[#cccccc] disabled:opacity-50"
-              >
-                Demo
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onImportWorkspace}
-                className="h-[28px] px-2.5 text-[12px] rounded-sm bg-[#3c3c3c] hover:bg-[#4c4c4c] text-[#cccccc] disabled:opacity-50 hidden lg:inline-flex"
-              >
-                Workspace
-              </button>
             </div>
             <input
               ref={fileUploadRef}
@@ -495,16 +409,6 @@ export function IdeDebuggerView({
               {isDebugging ? 'Scanning…' : 'Scan'}
             </button>
 
-            <button
-              type="button"
-              disabled={!workspace || busy}
-              onClick={onRunSwarmFix}
-              title="Repair issues and verify with real checks"
-              className="h-[28px] px-3 text-[12px] font-medium rounded-sm bg-[#0e639c] hover:bg-[#1177bb] text-white disabled:opacity-45 inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Wrench className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-              {isSwarmFixing ? 'Repairing…' : 'Repair & Verify'}
-            </button>
           </div>
         </div>
 
@@ -655,7 +559,6 @@ export function IdeDebuggerView({
                       nodes={explorerTree}
                       expandedFolders={expandedFolders}
                       activeFilePath={focusedFilePath}
-                      cursorAgents={cursorAgents}
                       onToggleFolder={handleToggleFolder}
                       onSelectFile={(fp) => onSelectFile(fp, focusedPane)}
                     />
@@ -802,7 +705,7 @@ export function IdeDebuggerView({
                   {diagnostics.some((d) => !d.fixed && (d.suggestedLinePatch || d.suggestedFilePatch)) && (
                     <button
                       type="button"
-                      disabled={isApplying || isSwarmFixing}
+                      disabled={isApplying}
                       onClick={onApplyAllFixes}
                       className="text-[12px] text-[#3794ff] hover:underline disabled:opacity-50"
                       title="Apply available suggested repairs"
@@ -890,7 +793,7 @@ export function IdeDebuggerView({
                           {!diag.fixed && (diag.suggestedLinePatch || diag.suggestedFilePatch) && (
                             <button
                               type="button"
-                              disabled={isApplying || isSwarmFixing}
+                              disabled={isApplying}
                               onClick={() => onApplySingleFix(diag.id)}
                               className="px-2 py-0.5 bg-[#094771] hover:bg-[#0e639c] text-white rounded-sm transition-colors"
                             >
@@ -939,8 +842,6 @@ export function IdeDebuggerView({
               fileContents={fileContents}
               fileStatuses={fileStatuses}
               diagnostics={diagnostics}
-              cursorAgents={cursorAgents}
-              streamingFiles={streamingFiles}
               selectedDiagId={selectedDiagId}
               revealTarget={primaryReveal}
               onFocusPane={() => onFocusPane('primary')}
@@ -965,8 +866,6 @@ export function IdeDebuggerView({
                 fileContents={fileContents}
                 fileStatuses={fileStatuses}
                 diagnostics={diagnostics}
-                cursorAgents={cursorAgents}
-                streamingFiles={streamingFiles}
                 selectedDiagId={selectedDiagId}
                 revealTarget={secondaryReveal}
                 onFocusPane={() => onFocusPane('secondary')}
@@ -1203,32 +1102,6 @@ export function IdeDebuggerView({
           </section>
         </div>
 
-        {/* Right Secondary Side Bar */}
-        {rightComposerOpen && (
-          <ComposerPanel
-            agentCount={agentCount}
-            cursorSpeed={cursorSpeed}
-            autoFollowAgent={autoFollowAgent}
-            isSwarmFixing={isSwarmFixing}
-            isBuildingFeature={isBuildingFeature}
-            isImporting={isImporting}
-            hasWorkspace={Boolean(workspace)}
-            openProblemCount={openErrorCount + openWarningCount}
-            cursorAgents={cursorAgents}
-            composerPlan={composerPlan}
-            fileStatuses={fileStatuses}
-            onChangeAgentCount={onChangeAgentCount}
-            onChangeCursorSpeed={onChangeCursorSpeed}
-            onToggleAutoFollow={onToggleAutoFollow}
-            onRunSwarmFix={onRunSwarmFix}
-            onRunFeatureBuild={onRunFeatureBuild}
-            onJumpToFile={(fp) => onSelectFile(fp, focusedPane)}
-            onShowDiff={() => {
-              setBottomOpen(true);
-              setBottomTab('diff');
-            }}
-          />
-        )}
       </div>
 
       {/* Status Bar */}
@@ -1270,16 +1143,6 @@ export function IdeDebuggerView({
               {openWarningCount}
             </span>
           </button>
-          {activeFixingAgents > 0 ? (
-            <span className="px-2 h-full flex items-center gap-1.5 hover:bg-[#1f8ad2]">
-              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-              {activeFixingAgents} cursor{activeFixingAgents === 1 ? '' : 's'} active
-            </span>
-          ) : (
-            <span className="px-2 h-full hidden md:flex items-center text-white/90">
-              {agentCount} cursors ready
-            </span>
-          )}
         </div>
 
         <div className="flex items-center h-full">
@@ -1288,9 +1151,6 @@ export function IdeDebuggerView({
               tsc {debugResult.tscResult.errorCount} · tests {debugResult.testResult.passed}/{debugResult.testResult.failed}
             </span>
           )}
-          <span className="px-2 h-full flex items-center hover:bg-[#1f8ad2]">
-            Ln {focusedCursor?.line ?? 1}, Col {focusedCursor?.column ?? 1}
-          </span>
           <span className="px-2 h-full hidden sm:flex items-center hover:bg-[#1f8ad2]">Spaces: 2</span>
           <span className="px-2 h-full hidden sm:flex items-center hover:bg-[#1f8ad2]">UTF-8</span>
           <span className="px-2 h-full hidden sm:flex items-center hover:bg-[#1f8ad2]">TypeScript JSX</span>
@@ -1303,14 +1163,6 @@ export function IdeDebuggerView({
         </div>
       </footer>
 
-      {/* Live 10-Cursor Animated Pointer Swarm Overlay */}
-      <SwarmCursorsOverlay
-        agents={cursorAgents}
-        activeFilePath={primaryActiveFile}
-        isTaskRunning={isTaskRunning}
-        speed={cursorSpeed}
-        containerRef={workbenchCanvasRef}
-      />
     </div>
   );
 }

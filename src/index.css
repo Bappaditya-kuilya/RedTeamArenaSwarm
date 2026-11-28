@@ -103,39 +103,6 @@
   }
 }
 
-@keyframes swarmCaretBlink {
-  0%,
-  45% {
-    opacity: 1;
-  }
-  50%,
-  95% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-.swarm-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1.15em;
-  margin-left: -1px;
-  vertical-align: -0.18em;
-  background: currentColor;
-  border-radius: 0;
-  animation: swarmCaretBlink 1s steps(1) infinite;
-}
-
-.swarm-pointer-svg {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
-}
-
-.swarm-cursor-label {
-  display: none !important;
-}
-
 .badge,
 .cursor-label {
   font-variant-numeric: tabular-nums;

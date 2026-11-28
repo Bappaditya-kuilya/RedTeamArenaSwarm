@@ -5,15 +5,10 @@ import {
   ChevronRight,
   Columns2,
   RotateCcw,
-  ScanSearch,
   X,
 } from 'lucide-react';
 import { renderHighlightedLine } from '../utils/vscodeHighlight';
-import type {
-  CodeDiagnostic,
-  CursorAgentState,
-  GitFileStatus,
-} from '../types/ide';
+import type { CodeDiagnostic, GitFileStatus } from '../types/ide';
 import { VsCodeFileIcon } from './VsCodeFileIcon';
 
 interface EditorPaneProps {
@@ -25,8 +20,6 @@ interface EditorPaneProps {
   fileContents: Record<string, string>;
   fileStatuses: Record<string, GitFileStatus>;
   diagnostics: CodeDiagnostic[];
-  cursorAgents: CursorAgentState[];
-  streamingFiles: Record<string, boolean>;
   selectedDiagId: string | null;
   revealTarget?: { filePath: string; line: number; column: number; nonce: number } | null;
   onFocusPane: () => void;
@@ -51,8 +44,6 @@ export function EditorPane({
   fileContents,
   fileStatuses,
   diagnostics,
-  cursorAgents,
-  streamingFiles,
   selectedDiagId,
   revealTarget,
   onFocusPane,
@@ -75,7 +66,6 @@ export function EditorPane({
 
   const activeContent = fileContents[activeFilePath] ?? '';
   const codeLines = useMemo(() => activeContent.split(/\r?\n/), [activeContent]);
-  const isStreamingHere = Boolean(streamingFiles[activeFilePath]);
 
   useEffect(() => {
     setManualDraft(activeContent);
@@ -97,21 +87,9 @@ export function EditorPane({
     [diagnostics, activeFilePath]
   );
 
-  const cursorsInFile = useMemo(
-    () =>
-      cursorAgents.filter(
-        (a) =>
-          a.filePath === activeFilePath &&
-          ['scanning', 'navigating', 'writing', 'editing', 'verifying'].includes(a.status)
-      ),
-    [cursorAgents, activeFilePath]
-  );
-
-  const primaryCursor = cursorsInFile[0] ?? null;
-
   useEffect(() => {
     const selectedDiag = fileDiagnostics.find((d) => d.id === selectedDiagId);
-    const targetLine = primaryCursor?.line ?? selectedDiag?.line ?? null;
+    const targetLine = selectedDiag?.line ?? null;
     if (!targetLine || !scrollRef.current) return;
 
     const lineEl = scrollRef.current.querySelector<HTMLElement>(`[data-line="${targetLine}"]`);
@@ -127,7 +105,7 @@ export function EditorPane({
         });
       }
     }
-  }, [activeFilePath, primaryCursor?.line, selectedDiagId, fileDiagnostics]);
+  }, [activeFilePath, selectedDiagId, fileDiagnostics]);
 
   useEffect(() => {
     if (!revealTarget || revealTarget.filePath !== activeFilePath || isEditingManual) return;
@@ -186,11 +164,6 @@ export function EditorPane({
             const isActive = tabPath === activeFilePath;
             const fileName = tabPath.split('/').pop() ?? tabPath;
             const gitStatus = fileStatuses[tabPath];
-            const activeTabAgents = cursorAgents.filter(
-              (a) =>
-                a.filePath === tabPath &&
-                ['scanning', 'navigating', 'writing', 'editing', 'verifying'].includes(a.status)
-            );
             const openErrors = diagnostics.filter(
               (d) => d.filePath === tabPath && !d.fixed
             ).length;
@@ -235,21 +208,7 @@ export function EditorPane({
                 <VsCodeFileIcon filePath={tabPath} className="w-[16px] h-[16px]" />
                 <span className={`max-w-[150px] truncate ${tabTextColor}`}>{fileName}</span>
 
-                {activeTabAgents.length > 0 && (
-                  <span
-                    className="inline-flex items-center gap-1 px-1 py-0 rounded bg-[#094771] text-[#ffffff] text-[10px] font-semibold tabular-nums"
-                    title={`${activeTabAgents.length} cursor(s) working in this file`}
-                  >
-                    <span className="flex -space-x-0.5">
-                      {activeTabAgents.slice(0, 3).map((a) => (
-                        <span key={a.id} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: a.color }} />
-                      ))}
-                    </span>
-                    {activeTabAgents.length}
-                  </span>
-                )}
-
-                {gitStatus && activeTabAgents.length === 0 && (
+                {gitStatus && (
                   <span
                     className={`text-[11px] font-semibold ${
                       gitStatus === 'A' ? 'text-[#81b88b]' : 'text-[#e2c08d]'
@@ -375,34 +334,7 @@ export function EditorPane({
           )}
         </div>
 
-        <span className="inline-flex items-center gap-2 text-[11px] truncate shrink-0">
-          {isStreamingHere && (
-            <span className="inline-flex items-center gap-1 text-[#3794ff]">
-              <ScanSearch className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-              streaming
-            </span>
-          )}
-          {cursorsInFile.length > 0 ? (
-            <span className="inline-flex items-center gap-1.5 text-[#cccccc]">
-              <span className="flex -space-x-1">
-                {cursorsInFile.slice(0, 4).map((agent) => (
-                  <span
-                    key={agent.id}
-                    className="w-2 h-2 rounded-full ring-1 ring-[#1e1e1e]"
-                    style={{ backgroundColor: agent.color }}
-                    title={`${agent.status} · Ln ${agent.line}, Col ${agent.column}`}
-                  />
-                ))}
-              </span>
-              <span className="text-[#969696]">
-                {cursorsInFile.length} cursor{cursorsInFile.length === 1 ? '' : 's'} ·{' '}
-                {primaryCursor ? `Ln ${primaryCursor.line}, Col ${primaryCursor.column}` : ''}
-              </span>
-            </span>
-          ) : (
-            <span className="text-[#6a6a6a]"> </span>
-          )}
-        </span>
+
       </div>
 
       {/* Code Viewport + Minimap */}
@@ -433,11 +365,7 @@ export function EditorPane({
                 const lineDiags = fileDiagnostics.filter((d) => d.line === lineNum);
                 const openDiag = lineDiags.find((d) => !d.fixed);
                 const fixedDiag = lineDiags.find((d) => d.fixed);
-                const lineCursors = cursorsInFile.filter((c) => c.line === lineNum);
                 const isSelectedDiag = lineDiags.some((d) => d.id === selectedDiagId);
-                const isWritingHere =
-                  isStreamingHere &&
-                  (lineCursors.length > 0 || lineNum === codeLines.length);
 
                 const indentMatch = lineText.match(/^(\s+)/);
                 const indentDepth = indentMatch ? Math.floor(indentMatch[1].length / 2) : 0;
@@ -446,10 +374,6 @@ export function EditorPane({
                 let rowBg = '';
                 if (flashLine === lineNum) {
                   rowBg = 'bg-[#094771]/55';
-                } else if (isWritingHere || lineCursors.some((c) => c.status === 'writing' || c.status === 'editing')) {
-                  rowBg = 'bg-[#264f78]/30';
-                } else if (lineCursors.length > 0) {
-                  rowBg = 'bg-[#2a2d2e]/60';
                 } else if (isSelectedDiag) {
                   rowBg = 'bg-[#264f78]/40';
                 } else if (openDiag) {
@@ -457,8 +381,6 @@ export function EditorPane({
                 } else if (fixedDiag) {
                   rowBg = 'bg-[#1e3a1e]/30';
                 }
-
-                const primaryLineCursor = lineCursors[0];
 
                 return (
                   <div
@@ -471,12 +393,7 @@ export function EditorPane({
                   >
                     {/* Gutter */}
                     <span className="w-[60px] pr-3 text-right text-[#858585] select-none shrink-0 flex items-center justify-end gap-1.5">
-                      {primaryLineCursor ? (
-                        <span
-                          className="w-1.5 h-3.5 rounded-[1px]"
-                          style={{ backgroundColor: primaryLineCursor.color }}
-                        />
-                      ) : openDiag ? (
+                      {openDiag ? (
                         <span
                           className={`w-2 h-2 rounded-full ${
                             openDiag.severity === 'error' ? 'bg-[#f14c4c]' : 'bg-[#cca700]'
@@ -517,28 +434,10 @@ export function EditorPane({
                         {renderHighlightedLine(lineText)}
                       </span>
 
-                      {lineCursors.slice(0, 4).map((agent) => {
-                        const agentCaretCol = Math.max(
-                          0,
-                          Math.min(lineText.length, agent.column - 1)
-                        );
-                        return (
-                          <span
-                            key={agent.id}
-                            style={{ left: `${agentCaretCol + 0.25}ch` }}
-                            className="absolute top-0 pointer-events-none z-10 transition-[left] duration-300 ease-out"
-                          >
-                            <span
-                              className="swarm-caret"
-                              style={{ backgroundColor: agent.color }}
-                            />
-                          </span>
-                        );
-                      })}
                     </div>
 
                     {/* Inline diagnostic annotation */}
-                    {openDiag && lineCursors.length === 0 && (
+                    {openDiag && (
                       <span className="ml-6 inline-flex items-center gap-2 shrink-0 text-[12px] font-sans max-w-[420px]">
                         <span
                           className={`truncate ${
@@ -585,14 +484,10 @@ export function EditorPane({
                 const lineNum = idx + 1;
                 const trimmed = lineText.trim();
                 const hasError = fileDiagnostics.some((d) => d.line === lineNum && !d.fixed);
-                const hasCursor = cursorsInFile.some((c) => c.line === lineNum);
-                const activeCursor = cursorsInFile.find((c) => c.line === lineNum);
                 const widthPct = trimmed.length === 0 ? 0 : Math.min(100, Math.max(15, Math.round((trimmed.length / 72) * 100)));
 
                 let barColor = 'bg-[#5a5a5a]';
-                if (hasCursor && activeCursor) {
-                  barColor = '';
-                } else if (hasError) {
+                if (hasError) {
                   barColor = 'bg-[#f14c4c]';
                 } else if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
                   barColor = 'bg-[#6a9955]';
@@ -604,10 +499,7 @@ export function EditorPane({
                   <div key={lineNum} className="h-[2px] flex items-center">
                     {widthPct > 0 && (
                       <div
-                        style={{
-                          width: `${widthPct}%`,
-                          backgroundColor: hasCursor && activeCursor ? activeCursor.color : undefined,
-                        }}
+                        style={{ width: `${widthPct}%` }}
                         className={`h-full ${barColor}`}
                       />
                     )}

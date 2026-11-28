@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ExplorerTreeNode } from '../engine/fileTree';
-import type { CursorAgentState } from '../types/ide';
 import { VsCodeFileIcon, VsCodeFolderIcon } from './VsCodeFileIcon';
 
 interface ExplorerTreeProps {
@@ -8,7 +7,6 @@ interface ExplorerTreeProps {
   depth?: number;
   expandedFolders: Set<string>;
   activeFilePath: string;
-  cursorAgents: CursorAgentState[];
   onToggleFolder: (folderPath: string) => void;
   onSelectFile: (filePath: string) => void;
 }
@@ -18,7 +16,6 @@ export function ExplorerTree({
   depth = 0,
   expandedFolders,
   activeFilePath,
-  cursorAgents,
   onToggleFolder,
   onSelectFile,
 }: ExplorerTreeProps) {
@@ -76,7 +73,6 @@ export function ExplorerTree({
                     depth={depth + 1}
                     expandedFolders={expandedFolders}
                     activeFilePath={activeFilePath}
-                    cursorAgents={cursorAgents}
                     onToggleFolder={onToggleFolder}
                     onSelectFile={onSelectFile}
                   />
@@ -87,11 +83,6 @@ export function ExplorerTree({
         }
 
         const isSelected = node.path === activeFilePath;
-        const workingAgent = cursorAgents.find(
-          (a) =>
-            a.filePath === node.path &&
-            ['scanning', 'navigating', 'writing', 'editing', 'verifying'].includes(a.status)
-        );
         const nameColor = node.gitStatus === 'A'
           ? 'text-[#81b88b]'
           : node.gitStatus === 'M'
@@ -121,13 +112,6 @@ export function ExplorerTree({
             </span>
 
             <span className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
-              {workingAgent && (
-                <span
-                  className="w-2 h-2 rounded-full animate-pulse"
-                  style={{ backgroundColor: workingAgent.color }}
-                  title={`${workingAgent.name} is editing ${node.path}`}
-                />
-              )}
               {node.gitStatus === 'A' && (
                 <span className="text-[#81b88b] font-semibold" title="Added / New File">
                   A

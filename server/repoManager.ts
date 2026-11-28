@@ -69,7 +69,7 @@ const TEXT_EXTENSIONS = new Set([
 ]);
 
 export interface WorkspaceImportMeta {
-  method: 'git-clone' | 'github-rest' | 'local-copy' | 'custom-write' | 'demo';
+  method: 'git-clone' | 'github-rest' | 'custom-write';
   partial?: boolean;
   note?: string;
   filesFetched?: number;
@@ -89,7 +89,7 @@ export interface ActiveWorkspaceMeta {
   dir: string;
   repoName: string;
   repoUrl: string;
-  sourceType: 'github' | 'workspace' | 'custom' | 'demo';
+  sourceType: 'github' | 'custom';
   branch: string;
   createdAt: number;
   importMeta?: WorkspaceImportMeta;

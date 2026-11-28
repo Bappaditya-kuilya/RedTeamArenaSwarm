@@ -13,8 +13,6 @@ export type DiagnosticVerificationStatus =
 
 export type GitFileStatus = 'M' | 'A';
 
-export type CursorSpeed = 'slow' | 'normal' | 'fast';
-
 export interface RepoFileNode {
   path: string;
   name: string;
@@ -33,31 +31,6 @@ export interface IdeSubagent {
   elapsedMs: number;
   findingsCount: number;
   summary: string;
-}
-
-export type CursorAgentStatus =
-  | 'idle'
-  | 'scanning'
-  | 'navigating'
-  | 'writing'
-  | 'editing'
-  | 'verifying'
-  | 'done'
-  | 'error';
-
-export interface CursorAgentState {
-  id: string;
-  name: string;
-  color: string;
-  status: CursorAgentStatus;
-  filePath: string | null;
-  line: number;
-  column: number;
-  task: string;
-  diagnosticId: string | null;
-  fixedCount: number;
-  createdCount?: number;
-  lastEditSnippet?: string;
 }
 
 export interface CodeDiagnostic {
@@ -112,7 +85,7 @@ export interface WorkspaceSnapshot {
   workspaceId: string;
   repoName: string;
   repoUrl: string;
-  sourceType: 'github' | 'workspace' | 'custom' | 'demo';
+  sourceType: 'github' | 'custom';
   branch: string;
   files: RepoFileNode[];
   fileContents: Record<string, string>;
@@ -151,95 +124,3 @@ export interface ApplyFixResponse {
   verification?: 'server-scan-required' | 'attempted' | 'verified' | 'unfixable';
 }
 
-export interface ComposerPlanStep {
-  id: string;
-  filePath: string;
-  action: 'create' | 'modify';
-  description: string;
-  agentId: string;
-  status: 'pending' | 'in_progress' | 'done' | 'failed';
-}
-
-export type SwarmStreamEvent =
-  | {
-      type: 'phase';
-      phase: 'diagnosing' | 'planning' | 'fixing' | 'writing' | 'verifying' | 'complete';
-      message: string;
-    }
-  | {
-      type: 'composer:plan';
-      prompt: string;
-      summary: string;
-      steps: ComposerPlanStep[];
-    }
-  | {
-      type: 'diagnostics:ready';
-      diagnostics: CodeDiagnostic[];
-      tscResult: TscRunResult;
-      testResult: TestRunResult;
-    }
-  | {
-      type: 'agent:update';
-      agent: CursorAgentState;
-      logLine?: string;
-    }
-  | {
-      type: 'file:streaming';
-      agentId: string;
-      agentName: string;
-      agentColor: string;
-      filePath: string;
-      line: number;
-      column: number;
-      content: string;
-      action: 'create' | 'modify';
-      files?: RepoFileNode[];
-    }
-  | {
-      type: 'file:created';
-      agentId: string;
-      agentName: string;
-      agentColor: string;
-      filePath: string;
-      content: string;
-      files: RepoFileNode[];
-      fileStatuses: Record<string, GitFileStatus>;
-      gitDiff: string;
-    }
-  | {
-      type: 'file:patched';
-      agentId: string;
-      agentName: string;
-      agentColor: string;
-      filePath: string;
-      line: number;
-      beforeLine: string;
-      afterLine: string;
-      content: string;
-      gitDiff: string;
-      fileStatuses?: Record<string, GitFileStatus>;
-      diagnosticIds: string[];
-    }
-  | {
-      type: 'file:reverted';
-      agentId: string;
-      filePath: string;
-      reason: string;
-      content: string;
-      gitDiff: string;
-    }
-  | {
-      type: 'swarm:complete';
-      result: DebugRunResponse;
-      agents: CursorAgentState[];
-      fileContents: Record<string, string>;
-      files?: RepoFileNode[];
-      fileStatuses?: Record<string, GitFileStatus>;
-      fixedCount: number;
-      createdCount?: number;
-      summary?: string;
-    }
-  | {
-      type: 'error';
-      message: string;
-    };
