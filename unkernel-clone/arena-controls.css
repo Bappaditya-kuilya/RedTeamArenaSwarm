@@ -49,6 +49,117 @@
   opacity: 0.92;
 }
 
+.arena-task {
+  position: fixed;
+  left: 50%;
+  bottom: 76px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  font-family: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.arena-task-launch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #ffffff1f;
+  border-radius: 20px;
+  background: #0e0e0ee8;
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 10px 30px #0009;
+  color: #ededed;
+  font: 13px/1 inherit;
+  cursor: pointer;
+}
+
+.arena-task-launch:hover {
+  background: #1a1a1a;
+  border-color: #ffffff33;
+}
+
+.arena-task-panel {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+  background: #0e0e0ef2;
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: 0 14px 36px #000a;
+}
+
+.arena-task-panel[hidden],
+.arena-task-hint[hidden],
+.arena-toast[hidden] {
+  display: none;
+}
+
+.arena-task-input {
+  width: 320px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #ffffff14;
+  border-radius: 7px;
+  background: #000;
+  color: #ededed;
+  font: 13px/1 inherit;
+  outline: none;
+}
+
+.arena-task-input:focus {
+  border-color: #52a8ff;
+}
+
+.arena-task-go {
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: #0e639c;
+  color: #fff;
+  font: 13px/1 inherit;
+  cursor: pointer;
+}
+
+.arena-task-go:hover {
+  background: #1177bb;
+}
+
+.arena-task-hint {
+  max-width: 460px;
+  color: #7d7d7d;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-align: center;
+}
+
+.arena-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 134px;
+  z-index: 81;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border: 1px solid #ffffff1f;
+  border-radius: 8px;
+  background: #0e0e0ef2;
+  box-shadow: 0 10px 28px #0009;
+  color: #ededed;
+  font: 12px/1.4 "Geist Variable", system-ui, sans-serif;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 640px) {
+  .arena-task { bottom: 64px; }
+  .arena-task-input { width: 220px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .arena-cursor {
     transition: none;
