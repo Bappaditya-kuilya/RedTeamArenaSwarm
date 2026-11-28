@@ -23,6 +23,7 @@ import {
   applyAllFixesToFiles,
   applyDiagnosticFixToContent,
 } from './src/engine/bugAnalyzer';
+import { isAuthorized, isOriginAllowed } from './server/auth';
 import type { CodeDiagnostic, CursorSpeed } from './src/types/ide';
 
 function parseSpeed(val: unknown): CursorSpeed {
@@ -34,43 +35,39 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '127.0.0.1';
 
 app.use(express.json({ limit: '2mb' }));
 
-app.use('/api', (req, res, next) => {
-  const origin = req.headers.origin;
-  const allowed = new Set([
-    'https://swarm-ide-demo.vercel.app',
+const allowedOrigins = new Set(
+  [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
-  ]);
-  const envOrigins = (process.env.CORS_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const o of envOrigins) allowed.add(o);
+    process.env.APP_URL,
+    ...(process.env.CORS_ORIGINS || '').split(','),
+  ]
+    .map((s) => s?.trim())
+    .filter((s): s is string => Boolean(s))
+);
 
-  let allowOrigin = false;
-  if (origin) {
-    if (allowed.has(origin)) {
-      allowOrigin = true;
-    } else {
-      try {
-        allowOrigin = /\.vercel\.app$/i.test(new URL(origin).hostname);
-      } catch {
-        allowOrigin = false;
-      }
-    }
-  }
-
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
   res.setHeader('Vary', 'Origin');
-  if (allowOrigin && origin) {
+  if (origin && isOriginAllowed(origin, allowedOrigins)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
+  }
+  next();
+});
+
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') return next();
+  if (!isAuthorized(req.headers.authorization, process.env.AUTH_TOKEN)) {
+    return res.status(401).json({ error: 'Unauthorized' });
   }
   next();
 });
@@ -426,8 +423,8 @@ async function startServer() {
     });
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Swarm Code IDE running at http://localhost:${PORT}`);
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`Swarm Code IDE running at http://${HOST}:${PORT}`);
   });
 }
 
