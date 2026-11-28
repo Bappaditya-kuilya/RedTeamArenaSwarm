@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { runTrusted } from './sandbox';
+import { isSecretPath } from './secrets';
 import type { RepoFileNode, WorkspaceSnapshot } from '../src/types/ide';
 
 const execFileAsync = promisify(execFile);
@@ -64,7 +65,6 @@ const TEXT_EXTENSIONS = new Set([
   '.md',
   '.yml',
   '.yaml',
-  '.env',
 ]);
 
 export interface WorkspaceImportMeta {
@@ -250,6 +250,8 @@ export async function readAllTextFiles(dir: string): Promise<{
 
       const fullPath = path.join(currentDir, entry.name);
       const relPath = path.relative(dir, fullPath).split(path.sep).join('/');
+
+      if (isSecretPath(relPath)) continue;
 
       if (entry.isDirectory()) {
         await walk(fullPath);
@@ -597,8 +599,13 @@ export async function importCustomFilesWorkspace(
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
 
+  let skippedSecrets = 0;
   for (const f of inputFiles) {
     const cleanRel = f.path.replace(/^\/+/, '');
+    if (isSecretPath(cleanRel)) {
+      skippedSecrets++;
+      continue;
+    }
     const dest = path.resolve(targetDir, cleanRel);
     if (!dest.startsWith(targetDir + path.sep)) {
       throw new Error(`Invalid file path: ${f.path}`);
@@ -608,7 +615,10 @@ export async function importCustomFilesWorkspace(
   }
 
   const branch = await ensureGitBaseline(targetDir);
-  const importMeta: WorkspaceImportMeta = { method: 'custom-write', note: `Wrote ${inputFiles.length} uploaded files.` };
+  const importMeta: WorkspaceImportMeta = {
+    method: 'custom-write',
+    note: `Wrote ${inputFiles.length - skippedSecrets} uploaded files.` + (skippedSecrets ? ` Skipped ${skippedSecrets} secret-named files.` : ''),
+  };
   const meta: ActiveWorkspaceMeta = {
     workspaceId,
     dir: targetDir,
