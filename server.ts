@@ -13,7 +13,6 @@ import {
   importLocalWorkspace,
   readAllTextFiles,
   revertWorkspaceChanges,
-  runSafeWorkspaceCommand,
   writeWorkspaceFile,
 } from './server/repoManager';
 import { runParallelDebugSwarm } from './server/subagentRunner';
@@ -269,23 +268,6 @@ app.post('/api/repo/:workspaceId/create-file', async (req, res) => {
     });
   } catch (err) {
     return res.status(400).json(publicError(err, 'Failed to create file.', 'CREATE_FILE_FAILED'));
-  }
-});
-
-app.post('/api/repo/:workspaceId/run-command', async (req, res) => {
-  try {
-    const meta = getWorkspaceMeta(req.params.workspaceId);
-    if (!meta) {
-      return res.status(404).json({ error: 'Workspace session not found.' });
-    }
-    const { command } = req.body as { command?: string };
-    if (!command || typeof command !== 'string') {
-      return res.status(400).json({ error: 'Provide a terminal command.' });
-    }
-    const result = await runSafeWorkspaceCommand(meta.dir, command);
-    return res.json(result);
-  } catch (err) {
-    return res.status(500).json(publicError(err, 'Command execution failed.', 'COMMAND_FAILED'));
   }
 });
 

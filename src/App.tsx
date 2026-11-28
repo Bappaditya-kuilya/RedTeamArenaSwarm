@@ -1412,52 +1412,33 @@ export default function App() {
       if (!workspace) return;
       setIsRunningCommand(true);
       try {
-        if (isShowcaseWs(workspace)) {
-          const cmd = command.trim();
-          let output = '';
-          let exitCode = 0;
-          const files = workspace.files.map((f) => f.path).sort().join('\n');
-          if (cmd === 'ls' || cmd === 'dir') output = files || '(empty)';
-          else if (cmd === 'help') output = 'Available (showcase): help, ls, git status, git diff, tsc --noEmit, tsx --test, node --test, cat <file>';
-          else if (cmd === 'git status') {
-            const changed = Object.keys(workspace.fileStatuses ?? {});
-            output = changed.length ? `On branch main\nChanges:\n${changed.map(p=>` M ${p}`).join('\n')}` : 'On branch main\nnothing to commit, working tree clean';
-          } else if (cmd === 'git diff') {
-            output = debugResult?.gitDiff || computeShowcaseGitDiff(buildClientDemoSnapshot().fileContents, workspace.fileContents) || '(no changes)';
-          } else if (cmd === 'tsc --noEmit') {
-            const errs = (debugResult?.diagnostics ?? []).filter(d=>!d.fixed && d.severity==='error');
-            output = errs.length ? errs.map(d=>`${d.filePath}:${d.line}:${d.column} - error ${d.code}: ${d.message}`).join('\n') : 'No TypeScript errors (showcase).';
-            exitCode = errs.length ? 1 : 0;
-          } else if (cmd === 'tsx --test' || cmd === 'node --test') {
-            output = debugResult?.testResult?.output || 'No tests executed in showcase mode.';
-          } else if (cmd.startsWith('cat ')) {
-            const p = cmd.slice(4).trim();
-            output = workspace.fileContents[p] ?? `cat: ${p}: No such file`;
-            if (!workspace.fileContents[p]) exitCode = 1;
-          } else {
-            output = 'Command not available in Vercel showcase mode. Run the Node backend for real terminal commands.';
-            exitCode = 1;
-          }
-          setTerminalHistory((prev) => [...prev.slice(-30), { command, output, exitCode }]);
-          setAgentOutputLogs((prev) => [...prev.slice(-180), `$ ${command}`, ...(output ? output.split('\n').slice(0, 12) : ['(no output)'])]);
-          return;
+        const cmd = command.trim();
+        let output = '';
+        let exitCode = 0;
+        const files = workspace.files.map((f) => f.path).sort().join('\n');
+        if (cmd === 'ls' || cmd === 'dir') output = files || '(empty)';
+        else if (cmd === 'help') output = 'Available: help, ls, git status, git diff, tsc --noEmit, tsx --test, node --test, cat <file>';
+        else if (cmd === 'git status') {
+          const changed = Object.keys(workspace.fileStatuses ?? {});
+          output = changed.length ? `On branch main\nChanges:\n${changed.map(p=>` M ${p}`).join('\n')}` : 'On branch main\nnothing to commit, working tree clean';
+        } else if (cmd === 'git diff') {
+          output = debugResult?.gitDiff || computeShowcaseGitDiff(buildClientDemoSnapshot().fileContents, workspace.fileContents) || '(no changes)';
+        } else if (cmd === 'tsc --noEmit') {
+          const errs = (debugResult?.diagnostics ?? []).filter(d=>!d.fixed && d.severity==='error');
+          output = errs.length ? errs.map(d=>`${d.filePath}:${d.line}:${d.column} - error ${d.code}: ${d.message}`).join('\n') : 'No TypeScript errors. Run Scan first.';
+          exitCode = errs.length ? 1 : 0;
+        } else if (cmd === 'tsx --test' || cmd === 'node --test') {
+          output = debugResult?.testResult?.output || 'No tests executed. Run Scan first.';
+        } else if (cmd.startsWith('cat ')) {
+          const p = cmd.slice(4).trim();
+          output = workspace.fileContents[p] ?? `cat: ${p}: No such file`;
+          if (!workspace.fileContents[p]) exitCode = 1;
+        } else {
+          output = 'Command not available. Arbitrary shell commands are disabled. Type help for the allowed read-only commands.';
+          exitCode = 1;
         }
-        const resp = await fetch(apiUrl(`/api/repo/${workspace.workspaceId}/run-command`), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ command }),
-        });
-        const data = await safeReadJson<{ exitCode: number; output: string; error?: string }>(resp);
-        if (!resp.ok || !data) throw new Error(data?.error || 'Backend unavailable (showcase/static deploy cannot run commands).');
-        setTerminalHistory((prev) => [
-          ...prev.slice(-30),
-          { command, output: data.output, exitCode: data.exitCode },
-        ]);
-        setAgentOutputLogs((prev) => [
-          ...prev.slice(-180),
-          `$ ${command}`,
-          ...(data.output ? data.output.split('\n').slice(0, 12) : ['(no output)']),
-        ]);
+        setTerminalHistory((prev) => [...prev.slice(-30), { command, output, exitCode }]);
+        setAgentOutputLogs((prev) => [...prev.slice(-180), `$ ${command}`, ...(output ? output.split('\n').slice(0, 12) : ['(no output)'])]);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Terminal error';
         setTerminalHistory((prev) => [...prev, { command, output: message, exitCode: 1 }]);
