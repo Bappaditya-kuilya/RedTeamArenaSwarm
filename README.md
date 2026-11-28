@@ -1,185 +1,101 @@
----
-title: Swarm IDE
-emoji: 🐝
-colorFrom: blue
-colorTo: purple
-sdk: docker
-app_port: 7860
-pinned: false
----
+# RedTeamArenaSwarm
 
-# Swarm IDE (RedTeamArenaSwarm)
+An evidence-first debugging workbench. Import a repository, run real checks, apply one patch at a time, and see the verified result. Fixes are reported from a post-change re-scan, not assumed.
 
-A VS Code–style, web-based multi-agent coding/debugging workbench. It imports real GitHub repositories (or local/custom files), scans for issues with real tools, and runs a 10-cursor swarm to help analyze and apply fixes in a single active file at a time.
+## What it does
 
-> **Showcase/hackathon project:** best run as a full Node server (real clone, `tsc`, tests, file edits, git). Static/frontend-only hosting can show the UI but not the full backend workflow.
+- Import a GitHub repository (`owner/repo` or URL) or upload files into an isolated workspace under `/tmp/swarm-workspaces`.
+- Scan with `tsc`, `node --check`, project test scripts, and heuristic analyzers. Each finding records the tool, command, file, line, and raw output. Verified tool failures are separate from heuristic findings.
+- Apply a single suggested patch, all suggested patches, or a manual edit. The server re-scans after each write and keeps or reverts based on the result.
+- Inspect git diff, file status, and a read-only terminal (`help`, `ls`, `git status`, `git diff`, `tsc --noEmit`, `tsx --test`, `node --test`, `cat <file>`).
+- Reset the workspace to its clean baseline.
 
-## Highlights
+It does not run an autonomous fixer, generate features from prompts, or accept shell commands from the browser. Those were removed. See `REBUILD.md` for the reasoning.
 
-- **VS Code–inspired UI**: activity bar, explorer, tabs/editor, problems/output/terminal/diff panels, status bar, and dark workbench styling.
-- **10-cursor swarm (no name labels):** cursors follow swarm-style motion and, during scan/fix, work in the **active file one file at a time** with purposeful navigation/typing/verification progress (streamed via SSE).
-- **Real repository import:** clone/import GitHub repos (`URL` or `owner/repo`, optional branch path) into isolated workspaces under `/tmp/swarm-workspaces`.
-- **Real diagnostics (where possible):**
-  - TypeScript checks via `tsc` (`tsconfig`-aware when present; in-workspace diagnostics reported, including files outside the in-memory snapshot when inside workspace)
-  - JS checks via `node --check`
-  - Tests via project `package.json` test scripts (when deps available) and/or `node --test` / `tsx --test` discovery
-  - Heuristic security/bug analyzers with evidence (reported separately from verified tool failures)
-  - Optional AI-assisted patch suggestions/synthesis when `GEMINI_API_KEY` is configured
-- **Fix flows:** swarm auto-fix and apply-fix write real file changes, recompute git diff/status, and verify with re-scan/checks (with rollback on regression where applicable). Results are reported from post-fix verification (not optimistic “fixed”).
-- **Workspace tooling:** file editing, sandboxed terminal commands, git diff/status/reset for imported workspaces.
-- **Deploy-ready configs:** `render.yaml` for Render Blueprint and `vercel.json` for frontend/showcase deploy.
+## Stack
 
-## Tech Stack
+React 19, TypeScript, Vite, Tailwind CSS v4, Lucide icons. Express with `tsx` for the server. Checks use `tsc`, `node --check`, `node:test`, project test scripts, and git. AI suggestions are optional via `GEMINI_API_KEY`.
 
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Lucide icons, Motion
-- **Backend:** Node.js, Express, Server-Sent Events (SSE)
-- **Analysis/Fix:** `tsc`, `node --check`, `node/tsx --test`, project test scripts, git, heuristic analyzers, optional Gemini (`@google/genai`)
-- **Runtime:** ESM (`"type": "module"`), `tsx` for running `server.ts`
-
-## Project Structure
+## Structure
 
 ```text
-.
-├─ server.ts                  # Express + Vite middleware (dev) / static dist (prod) + API routes
-├─ server/
-│  ├─ repoManager.ts          # Import/clone, workspace files, git, safe commands, bootstrap
-│  ├─ subagentRunner.ts       # Parallel debug/scan (tsc, tests, heuristics, optional AI)
-│  ├─ swarmFixer.ts           # Autonomous swarm fix stream + verification/rollback
-│  ├─ swarmComposer.ts        # Feature/composer swarm stream
-│  └─ codebaseContext.ts      # Repo conventions/context helpers
-├─ src/
-│  ├─ App.tsx                 # Client orchestration, API/SSE handling, state
-│  ├─ components/             # IDE UI, editor, overlay, explorer, panels
-│  ├─ engine/                 # Analyzers, swarm profiles, utilities
-│  ├─ types/ide.ts            # Shared frontend types/contracts
-│  └─ utils/                  # Highlighting/helpers
-├─ render.yaml                # Render Blueprint
-├─ vercel.json                # Vercel SPA/showcase config
-└─ .env.example               # Environment variable template
+server.ts                 API routes, CORS, auth, static serving
+server/
+  auth.ts                 bearer-token and origin checks
+  errors.ts               stable client error codes
+  repoManager.ts          import, workspace files, git, snapshots
+  sandbox.ts              fixed command specs with allowlisted child env
+  secrets.ts              secret-file filter for snapshots
+  subagentRunner.ts       real diagnostics and test discovery
+  workspace.ts            expiry and concurrency limits
+  codebaseContext.ts      repo convention helpers
+src/
+  App.tsx                 client orchestration
+  components/             IDE shell, editor, explorer, file icons
+  engine/                 analyzers, scanner, file tree
+  types/ide.ts            shared contracts
+REBUILD.md                redesign plan and security rationale
 ```
 
-## Prerequisites
+## Setup
 
-- **Node.js** (22+ recommended)
-- **npm** or **Bun** (repo includes `bun.lock`; Bun works well locally)
-- **git** (required for GitHub clone/import, diff/reset/status, baselines)
-- For best real-world scans/fixes on imported repos: network access, project dependencies/toolchains as needed, and sufficient CPU/RAM/time for installs/tests.
-
-## Local Development
+Node 22+ and git are required.
 
 ```bash
-# install
-bun install
-# or
-npm ci
-
-# configure env
-cp .env.example .env
-# edit .env and set GEMINI_API_KEY (optional but recommended for AI-assisted fixes)
-
-# run dev server (Express + Vite middleware)
-bun run dev
-# or
-npm run dev
+npm install
+npm run dev        # http://127.0.0.1:3000
 ```
 
-Open: **http://localhost:3000**
+The server binds to `127.0.0.1` by default. To expose it, set `HOST=0.0.0.0` and configure `AUTH_TOKEN` plus TLS at a reverse proxy.
 
-## Environment Variables
+### Environment
 
-Create `.env` from `.env.example`:
-
-| Variable | Required | Description |
+| Variable | Required | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | Optional | Enables Gemini-powered AI patch suggestions/synthesis/repair. If missing/placeholder, the app falls back to deterministic/heuristic behavior. **Keep secret; do not commit.** |
-| `APP_URL` | Optional | Public/app URL for callbacks/links when needed. |
-| `PORT` | Optional | Server port (defaults to `3000`; Render/hosts may provide this). |
-| `NODE_ENV` | Optional | `production` serves built frontend from `dist/` and SPA fallback. |
-| `DISABLE_HMR` | Optional | Set `true` to disable Vite HMR/file watching in dev. |
+| `PORT` | no | Server port, default `3000` |
+| `HOST` | no | Bind address, default `127.0.0.1` |
+| `AUTH_TOKEN` | no | When set, API requests need `Authorization: Bearer <token>` (`/api/health` stays public) |
+| `CORS_ORIGINS` | no | Comma-separated exact origins; localhost is allowed by default |
+| `APP_URL` | no | Additional exact origin for callbacks |
+| `GEMINI_API_KEY` | no | Enables AI-assisted analysis; absent key means deterministic checks only |
+| `NODE_ENV` | no | `production` serves `dist/` |
+| `DISABLE_HMR` | no | `true` disables Vite HMR in dev |
 
-## Build & Production
+The key stays in the server process. Child processes never inherit it.
 
-```bash
-# typecheck
-bun run lint
-# or: npm run lint
-
-# build frontend
-bun run build
-# or: npm run build
-
-# start production server
-npm start
-# (NODE_ENV=production tsx server.ts; serves dist/ + API)
-```
-
-> `server.ts` is TypeScript and started via `tsx` (included in dependencies for deploy/runtime).
-
-## How to Use
-
-1. **Start the app** and open the UI.
-2. **Import a repository/workspace:**
-   - **Clone Repo:** GitHub URL or `owner/repo` (optionally branch/path form supported by parser)
-   - **This Workspace / Demo / Upload:** depending on UI options (demo is useful for showcase, not proof of real-repo bugs)
-3. **Scan / Find bugs:** runs real checks (tsc/tests/node checks) plus heuristic analyzers and optional AI suggestions; results shown in Problems/Output/Terminal with evidence/provenance.
-4. **Repair / Fix:** swarm-fix streams progress (10 cursors, one active file at a time), applies real patches, verifies/re-scans, and reports truthful outcomes (verified/reverted/open). Apply-fix/manual edits also persist to the workspace.
-5. **Inspect changes:** use Diff/SCM, file editor, and sandboxed terminal.
-
-### Sandboxed terminal (allowlisted)
-Supports a limited set of commands inside the imported workspace, including (environment-dependent): `help`, `ls/dir`, `git status`, `git diff`, `tsc`, `tsx --test` / `node --test`, and safe package-manager install commands (e.g. `npm ci/install`, `pnpm/yarn/bun install` with approved flags) for bootstrapping.
-
-## API Overview (main routes)
+## API
 
 - `GET /api/health`
-- `POST /api/repo/import`
+- `POST /api/repo/import` — `source: 'github' | 'custom'`
 - `POST /api/repo/:workspaceId/debug`
-- `POST /api/repo/:workspaceId/swarm-fix` (SSE)
-- `POST /api/repo/:workspaceId/composer` (SSE)
 - `POST /api/repo/:workspaceId/create-file`
-- `POST /api/repo/:workspaceId/run-command`
 - `POST /api/repo/:workspaceId/apply-fix`
 - `POST /api/repo/:workspaceId/reset`
 
+Errors return `{ error, code, correlationId }`. Details go to server logs under the correlation id.
+
+## Security model
+
+- Localhost by default. Remote access requires a token, TLS, and exact origin entries. No wildcard CORS.
+- Child processes get an allowlisted environment and fixed argument arrays. No shell, no user-supplied commands, no install scripts.
+- Snapshots exclude `.env*`, key and certificate files, credential files, and secret directories.
+- Workspaces expire after 30 minutes and the server keeps at most 8 active workspaces.
+- Every file write goes through one safe-path helper. Reset is explicit and scoped to a workspace.
+- This is a single-operator tool. Add authentication and access control before exposing it publicly.
+
+## Build and checks
+
+```bash
+npm run lint     # tsc --noEmit
+npm test         # node:test via tsx
+npm run build    # vite build
+npm start        # NODE_ENV=production tsx server.ts
+```
+
 ## Deployment
 
-### Render (recommended for full functionality)
-This repo includes `render.yaml` (Blueprint).
+Render is the supported host for full functionality (`render.yaml`, health check `/api/health`). A static host can serve the built UI shell but cannot clone repos, run checks, or write files. Use a persistent Node host with git and network access.
 
-- **Build:** `npm ci && npm run build`
-- **Start:** `npm start`
-- **Health check:** `/api/health`
-- **Env vars:** `NODE_ENV=production`, `GEMINI_API_KEY` (secret), `APP_URL` (optional)
-- **Auto-deploy from GitHub:** connect repo/branch in Render and enable Auto-Deploy (Blueprint sets `autoDeploy: true`).
+## Limitations
 
-### Vercel (UI/showcase only)
-`vercel.json` is included for a static SPA frontend deploy.
-
-- Vercel can serve the **UI/build output**, but **real backend actions** (clone, git, `tsc`/tests, installs, swarm fix, SSE workspace operations) require the Node server and **won’t work** on Vercel serverless.
-- For hackathon/demo: use Vercel for visual showcase, and a Node host (Render/Koyeb/VM) for full functionality.
-
-### Other options
-- **Koyeb / Railway / Fly.io / VPS (Docker or Node):** good fits for a persistent server.
-- **Oracle Always Free VM:** reliable truly-free option with more manual setup.
-- Requires `git`, Node, network access, and sufficient resources/time for installs and checks.
-
-## Limitations & Notes
-
-- **Not a magic fixer:** real bug detection/fixing depends on the target repo’s toolchain, dependencies, configs, and test environment. Some issues may be unfixable automatically or require manual setup.
-- **Verification-first behavior:** fixes are applied to workspace files and checked/re-scanned; regressions may be reverted. Results should be read from reported diagnostics/check outputs.
-- **AI optional:** without a valid `GEMINI_API_KEY`, AI patch synthesis/repair is unavailable (deterministic/heuristic fallback only).
-- **Ephemeral workspaces:** imported workspaces are stored under `/tmp/swarm-workspaces` (cleared on restart/host cleanup).
-- **Security:** if exposed publicly, add authentication/access controls. The app can clone repos and execute allowlisted commands/installs inside workspaces.
-- **Large/partial imports:** snapshot/scan coverage may be limited by file/type/size/count filters and environment constraints; see scan output for coverage notes.
-
-## Scripts
-
-- `npm run dev` — start dev server (`tsx server.ts`)
-- `npm run build` — build frontend (`vite build`)
-- `npm start` — production start (`NODE_ENV=production tsx server.ts`)
-- `npm run lint` — typecheck (`tsc --noEmit`)
-- `npm run preview` — preview Vite build
-- `npm run clean` — remove `dist`/`server.js`
-
-## License
-
-No license file is included in this repository. Add one if you plan to distribute or accept contributions.
+Detection depends on the target project's toolchain and installed dependencies. Heuristic findings are advisory and never auto-applied. Import snapshots are capped by file count and size. Workspaces are ephemeral and disappear on restart.
