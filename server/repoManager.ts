@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { runTrusted } from './sandbox';
+import { isSecretPath } from './secrets';
+import { isWorkspaceExpired, MAX_ACTIVE_WORKSPACES } from './workspace';
 import type { RepoFileNode, WorkspaceSnapshot } from '../src/types/ide';
 
 const execFileAsync = promisify(execFile);
@@ -63,7 +66,6 @@ const TEXT_EXTENSIONS = new Set([
   '.md',
   '.yml',
   '.yaml',
-  '.env',
 ]);
 
 export interface WorkspaceImportMeta {
@@ -96,7 +98,29 @@ export interface ActiveWorkspaceMeta {
 const activeWorkspaces = new Map<string, ActiveWorkspaceMeta>();
 
 export function getWorkspaceMeta(workspaceId: string): ActiveWorkspaceMeta | undefined {
-  return activeWorkspaces.get(workspaceId);
+  const meta = activeWorkspaces.get(workspaceId);
+  if (!meta) return undefined;
+  if (isWorkspaceExpired(meta.createdAt)) {
+    activeWorkspaces.delete(workspaceId);
+    return undefined;
+  }
+  return meta;
+}
+
+async function pruneWorkspaces(): Promise<void> {
+  for (const [id, meta] of activeWorkspaces) {
+    if (isWorkspaceExpired(meta.createdAt)) {
+      activeWorkspaces.delete(id);
+      await fs.rm(meta.dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  while (activeWorkspaces.size >= MAX_ACTIVE_WORKSPACES) {
+    const oldest = [...activeWorkspaces.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
+    if (!oldest) break;
+    activeWorkspaces.delete(oldest[0]);
+    await fs.rm(oldest[1].dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 export function inferLanguage(filePath: string): string {
@@ -250,6 +274,8 @@ export async function readAllTextFiles(dir: string): Promise<{
       const fullPath = path.join(currentDir, entry.name);
       const relPath = path.relative(dir, fullPath).split(path.sep).join('/');
 
+      if (isSecretPath(relPath)) continue;
+
       if (entry.isDirectory()) {
         await walk(fullPath);
         continue;
@@ -359,12 +385,10 @@ async function bootstrapDependenciesIfNeeded(
   }
   const spec = installCommandForPackageManager(pm);
   try {
-    const { stdout, stderr } = await execFileAsync(spec.cmd, spec.args, {
-      cwd: workspaceDir,
-      timeout: 120_000,
-      maxBuffer: 1024 * 1024,
-      env: { ...process.env, CI: '1', npm_config_ignore_scripts: 'true' },
-    });
+    const { stdout, stderr } = await runTrusted(
+      { argv: [spec.cmd, ...spec.args], timeoutMs: 120_000, maxBufferBytes: 1024 * 1024 },
+      workspaceDir
+    );
     const output = [stdout, stderr].filter(Boolean).join('\n').trim().slice(0, 4000) || '(no output)';
     return {
       attempted: true,
@@ -475,6 +499,7 @@ async function fetchViaGitHubRestFallback(
 }
 
 export async function importGitHubWorkspace(rawUrl: string): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const parsed = parseGitHubInput(rawUrl);
   const workspaceId = `gh-${parsed.repo}-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
@@ -545,6 +570,7 @@ export async function importGitHubWorkspace(rawUrl: string): Promise<WorkspaceSn
 }
 
 export async function importLocalWorkspace(projectRoot: string): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const workspaceId = `local-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
@@ -594,12 +620,18 @@ export async function importCustomFilesWorkspace(
   name: string,
   inputFiles: Array<{ path: string; content: string }>
 ): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const workspaceId = `custom-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
 
+  let skippedSecrets = 0;
   for (const f of inputFiles) {
     const cleanRel = f.path.replace(/^\/+/, '');
+    if (isSecretPath(cleanRel)) {
+      skippedSecrets++;
+      continue;
+    }
     const dest = path.resolve(targetDir, cleanRel);
     if (!dest.startsWith(targetDir + path.sep)) {
       throw new Error(`Invalid file path: ${f.path}`);
@@ -609,7 +641,10 @@ export async function importCustomFilesWorkspace(
   }
 
   const branch = await ensureGitBaseline(targetDir);
-  const importMeta: WorkspaceImportMeta = { method: 'custom-write', note: `Wrote ${inputFiles.length} uploaded files.` };
+  const importMeta: WorkspaceImportMeta = {
+    method: 'custom-write',
+    note: `Wrote ${inputFiles.length - skippedSecrets} uploaded files.` + (skippedSecrets ? ` Skipped ${skippedSecrets} secret-named files.` : ''),
+  };
   const meta: ActiveWorkspaceMeta = {
     workspaceId,
     dir: targetDir,
@@ -636,6 +671,7 @@ export async function importCustomFilesWorkspace(
 }
 
 export async function importBuggyDemoWorkspace(): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const workspaceId = `demo-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
@@ -881,167 +917,4 @@ export async function revertWorkspaceChanges(workspaceDir: string): Promise<void
   }
 }
 
-export async function runSafeWorkspaceCommand(
-  workspaceDir: string,
-  rawCommand: string
-): Promise<{ exitCode: number; output: string }> {
-  const trimmed = rawCommand.trim();
-  const { files } = await readAllTextFiles(workspaceDir);
-
-  if (trimmed === 'help') {
-    return {
-      exitCode: 0,
-      output: [
-        'Available real workspace commands:',
-        '  tsc --noEmit     Run TypeScript 7 compiler across workspace .ts/.tsx files',
-        '  tsx --test       Execute unit tests with Node test runner + tsx',
-        '  node --test      Execute JS/MJS test suite',
-        '  npm install|ci   Install dependencies (safe flags/args only)',
-        '  pnpm install     Install dependencies (safe flags/args only)',
-        '  yarn install     Install dependencies (safe flags/args only)',
-        '  bun install      Install dependencies (safe flags/args only)',
-        '  git status       Show modified and newly added files',
-        '  git diff         Show unified diff against baseline commit',
-        '  ls               List workspace source files',
-      ].join('\n'),
-    };
-  }
-
-  const allowedInstallPatterns: Array<{ re: RegExp; cmd: string }> = [
-    { re: /^npm\s+(ci|install)(\s+(--ignore-scripts|--no-audit|--no-fund|--prefer-offline|--legacy-peer-deps))*\s*$/i, cmd: 'npm' },
-    { re: /^pnpm\s+install(\s+(--ignore-scripts|--frozen-lockfile|--frozen-lockfile=false|--no-frozen-lockfile|--prefer-offline))*\s*$/i, cmd: 'pnpm' },
-    { re: /^yarn(\s+install)?(\s+(--ignore-scripts|--frozen-lockfile|--prefer-offline|--immutable))*\s*$/i, cmd: 'yarn' },
-    { re: /^bun\s+install(\s+(--ignore-scripts|--frozen-lockfile|--no-save))*\s*$/i, cmd: 'bun' },
-  ];
-  for (const p of allowedInstallPatterns) {
-    if (p.re.test(trimmed)) {
-      const parts = trimmed.split(/\s+/);
-      try {
-        const { stdout, stderr } = await execFileAsync(parts[0], parts.slice(1), {
-          cwd: workspaceDir,
-          timeout: 120_000,
-          maxBuffer: 2 * 1024 * 1024,
-          env: { ...process.env, CI: '1' },
-        });
-        return {
-          exitCode: 0,
-          output: [stdout, stderr].filter(Boolean).join('\n').trim() || `${parts.join(' ')} completed.`,
-        };
-      } catch (err) {
-        const e = err as { stdout?: string; stderr?: string; code?: number; message?: string };
-        return {
-          exitCode: typeof e.code === 'number' ? e.code : 1,
-          output: [e.stdout, e.stderr, e.message].filter(Boolean).join('\n').trim() || `${parts.join(' ')} failed.`,
-        };
-      }
-    }
-  }
-
-  if (trimmed === 'ls' || trimmed === 'dir') {
-    return {
-      exitCode: 0,
-      output: files.map((f) => `${f.path} (${f.lineCount} lines)`).join('\n') || '(empty)',
-    };
-  }
-
-  if (trimmed === 'git status') {
-    const { stdout } = await execFileAsync('git', ['status', '-s'], {
-      cwd: workspaceDir,
-      timeout: 5000,
-    });
-    return { exitCode: 0, output: stdout.trim() || 'On branch main\nnothing to commit, working tree clean' };
-  }
-
-  if (trimmed === 'git diff') {
-    const diff = await computeWorkspaceGitDiff(workspaceDir);
-    return { exitCode: 0, output: diff.trim() || '(no changes in working tree)' };
-  }
-
-  if (trimmed.startsWith('tsc')) {
-    const tsFiles = files
-      .map((f) => f.path)
-      .filter((p) => /\.(ts|tsx)$/i.test(p) && !p.endsWith('.d.ts'))
-      .slice(0, 250);
-    if (tsFiles.length === 0) {
-      return { exitCode: 0, output: 'No TypeScript files found in workspace.' };
-    }
-    const tscBin = path.resolve(process.cwd(), 'node_modules/.bin/tsc');
-    let hasTsConfig = false;
-    try {
-      await fs.access(path.join(workspaceDir, 'tsconfig.json'));
-      hasTsConfig = true;
-    } catch {
-      hasTsConfig = false;
-    }
-    const tscArgs = hasTsConfig
-      ? ['--noEmit', '--pretty', 'false', '--skipLibCheck', '-p', 'tsconfig.json']
-      : [
-          '--noEmit',
-          '--pretty',
-          'false',
-          '--target',
-          'ES2022',
-          '--module',
-          'ESNext',
-          '--moduleResolution',
-          'bundler',
-          '--jsx',
-          'react-jsx',
-          '--skipLibCheck',
-          '--allowJs',
-          '--allowImportingTsExtensions',
-          ...tsFiles,
-        ];
-    try {
-      const { stdout, stderr } = await execFileAsync(tscBin, tscArgs, {
-        cwd: workspaceDir,
-        timeout: 15_000,
-      });
-      return {
-        exitCode: 0,
-        output: [stdout, stderr].filter(Boolean).join('\n').trim() || `tsc --noEmit: 0 errors (${tsFiles.length} files checked).`,
-      };
-    } catch (err) {
-      const e = err as { stdout?: string; stderr?: string; code?: number };
-      return {
-        exitCode: typeof e.code === 'number' ? e.code : 1,
-        output: [e.stdout, e.stderr].filter(Boolean).join('\n').trim() || 'TypeScript check reported errors.',
-      };
-    }
-  }
-
-  if (trimmed.startsWith('tsx --test') || trimmed.startsWith('node --test')) {
-    const testFiles = files
-      .map((f) => f.path)
-      .filter((p) => /\.(test|spec)\.(ts|tsx|js|mjs|cjs)$/i.test(p))
-      .slice(0, 25);
-    if (testFiles.length === 0) {
-      return { exitCode: 0, output: 'No *.test.* or *.spec.* files found in workspace.' };
-    }
-    const tsxBin = path.resolve(process.cwd(), 'node_modules/.bin/tsx');
-    const useTsx = trimmed.startsWith('tsx') || testFiles.some((f) => /\.tsx?$/i.test(f));
-    try {
-      const { stdout, stderr } = await execFileAsync(
-        useTsx ? tsxBin : 'node',
-        ['--test', ...testFiles],
-        { cwd: workspaceDir, timeout: 10_000, env: { ...process.env, NODE_ENV: 'test' } }
-      );
-      return {
-        exitCode: 0,
-        output: [stdout, stderr].filter(Boolean).join('\n').trim(),
-      };
-    } catch (err) {
-      const e = err as { stdout?: string; stderr?: string; code?: number };
-      return {
-        exitCode: typeof e.code === 'number' ? e.code : 1,
-        output: [e.stdout, e.stderr].filter(Boolean).join('\n').trim() || 'Test suite failed.',
-      };
-    }
-  }
-
-  return {
-    exitCode: 127,
-    output: `Command "${trimmed}" not permitted in sandbox terminal. Type "help" for real tsc, tsx --test, git, and ls commands.`,
-  };
-}
 

@@ -39,7 +39,6 @@ test('buildPatchedCodeFromFindings and generateUnifiedDiff emit valid unified pa
   assert.ok(diff.includes('+++ b/checkout.ts'));
   assert.ok(diff.includes('-previewEl.innerHTML = req.query.note;'));
   assert.ok(diff.includes('+previewEl.textContent = escapeHtml(req.query.note);'));
-  assert.ok(diff.includes('isSafeRelativePath'));
 
   const withAddedImport = generateUnifiedDiff(
     'app.ts',

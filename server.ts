@@ -13,7 +13,6 @@ import {
   importLocalWorkspace,
   readAllTextFiles,
   revertWorkspaceChanges,
-  runSafeWorkspaceCommand,
   writeWorkspaceFile,
 } from './server/repoManager';
 import { runParallelDebugSwarm } from './server/subagentRunner';
@@ -23,6 +22,8 @@ import {
   applyAllFixesToFiles,
   applyDiagnosticFixToContent,
 } from './src/engine/bugAnalyzer';
+import { isAuthorized, isOriginAllowed } from './server/auth';
+import { publicError } from './server/errors';
 import type { CodeDiagnostic, CursorSpeed } from './src/types/ide';
 
 function parseSpeed(val: unknown): CursorSpeed {
@@ -34,43 +35,39 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '127.0.0.1';
 
 app.use(express.json({ limit: '2mb' }));
 
-app.use('/api', (req, res, next) => {
-  const origin = req.headers.origin;
-  const allowed = new Set([
-    'https://swarm-ide-demo.vercel.app',
+const allowedOrigins = new Set(
+  [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
-  ]);
-  const envOrigins = (process.env.CORS_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const o of envOrigins) allowed.add(o);
+    process.env.APP_URL,
+    ...(process.env.CORS_ORIGINS || '').split(','),
+  ]
+    .map((s) => s?.trim())
+    .filter((s): s is string => Boolean(s))
+);
 
-  let allowOrigin = false;
-  if (origin) {
-    if (allowed.has(origin)) {
-      allowOrigin = true;
-    } else {
-      try {
-        allowOrigin = /\.vercel\.app$/i.test(new URL(origin).hostname);
-      } catch {
-        allowOrigin = false;
-      }
-    }
-  }
-
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
   res.setHeader('Vary', 'Origin');
-  if (allowOrigin && origin) {
+  if (origin && isOriginAllowed(origin, allowedOrigins)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
+  }
+  next();
+});
+
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') return next();
+  if (!isAuthorized(req.headers.authorization, process.env.AUTH_TOKEN)) {
+    return res.status(401).json({ error: 'Unauthorized' });
   }
   next();
 });
@@ -110,8 +107,7 @@ app.post('/api/repo/import', async (req, res) => {
     const snapshot = await importGitHubWorkspace(repoUrl);
     return res.json(snapshot);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to import repository.';
-    return res.status(400).json({ error: message });
+    return res.status(400).json(publicError(err, 'Failed to import repository.', 'IMPORT_FAILED'));
   }
 });
 
@@ -135,8 +131,7 @@ app.post('/api/repo/:workspaceId/debug', async (req, res) => {
       fileStatuses,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Subagent debug run failed.';
-    return res.status(500).json({ error: message });
+    return res.status(500).json(publicError(err, 'Debug run failed.', 'DEBUG_FAILED'));
   }
 });
 
@@ -180,8 +175,8 @@ app.post('/api/repo/:workspaceId/swarm-fix', async (req, res) => {
     });
   } catch (err) {
     if (!closed) {
-      const message = err instanceof Error ? err.message : 'Autonomous swarm fix failed.';
-      res.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      const safe = publicError(err, 'Swarm fix failed.', 'SWARM_FIX_FAILED');
+      res.write(`data: ${JSON.stringify({ type: 'error', message: safe.error, code: safe.code, correlationId: safe.correlationId })}\n\n`);
     }
   } finally {
     if (!closed) {
@@ -236,8 +231,8 @@ app.post('/api/repo/:workspaceId/composer', async (req, res) => {
     });
   } catch (err) {
     if (!closed) {
-      const message = err instanceof Error ? err.message : 'Swarm feature build failed.';
-      res.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      const safe = publicError(err, 'Composer failed.', 'COMPOSER_FAILED');
+      res.write(`data: ${JSON.stringify({ type: 'error', message: safe.error, code: safe.code, correlationId: safe.correlationId })}\n\n`);
     }
   } finally {
     if (!closed) {
@@ -272,26 +267,7 @@ app.post('/api/repo/:workspaceId/create-file', async (req, res) => {
       fileStatuses,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to create file.';
-    return res.status(400).json({ error: message });
-  }
-});
-
-app.post('/api/repo/:workspaceId/run-command', async (req, res) => {
-  try {
-    const meta = getWorkspaceMeta(req.params.workspaceId);
-    if (!meta) {
-      return res.status(404).json({ error: 'Workspace session not found.' });
-    }
-    const { command } = req.body as { command?: string };
-    if (!command || typeof command !== 'string') {
-      return res.status(400).json({ error: 'Provide a terminal command.' });
-    }
-    const result = await runSafeWorkspaceCommand(meta.dir, command);
-    return res.json(result);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Command execution failed.';
-    return res.status(500).json({ error: message });
+    return res.status(400).json(publicError(err, 'Failed to create file.', 'CREATE_FILE_FAILED'));
   }
 });
 
@@ -374,8 +350,7 @@ app.post('/api/repo/:workspaceId/apply-fix', async (req, res) => {
       diagnostics: verification.diagnostics,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to apply fix to workspace.';
-    return res.status(500).json({ error: message });
+    return res.status(500).json(publicError(err, 'Failed to apply fix.', 'APPLY_FAILED'));
   }
 });
 
@@ -395,8 +370,7 @@ app.post('/api/repo/:workspaceId/reset', async (req, res) => {
       fileStatuses: {},
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to reset workspace.';
-    return res.status(500).json({ error: message });
+    return res.status(500).json(publicError(err, 'Failed to reset workspace.', 'RESET_FAILED'));
   }
 });
 
@@ -426,8 +400,8 @@ async function startServer() {
     });
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Swarm Code IDE running at http://localhost:${PORT}`);
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`Swarm Code IDE running at http://${HOST}:${PORT}`);
   });
 }
 

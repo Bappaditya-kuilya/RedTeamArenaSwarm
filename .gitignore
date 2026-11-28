@@ -10,3 +10,7 @@ coverage/
 # local env
 .env
 .vercel
+
+# generated analysis
+graphify-out/
+GRAPH_REPORT.md
