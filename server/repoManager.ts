@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { runTrusted } from './sandbox';
 import { isSecretPath } from './secrets';
+import { isWorkspaceExpired, MAX_ACTIVE_WORKSPACES } from './workspace';
 import type { RepoFileNode, WorkspaceSnapshot } from '../src/types/ide';
 
 const execFileAsync = promisify(execFile);
@@ -97,7 +98,29 @@ export interface ActiveWorkspaceMeta {
 const activeWorkspaces = new Map<string, ActiveWorkspaceMeta>();
 
 export function getWorkspaceMeta(workspaceId: string): ActiveWorkspaceMeta | undefined {
-  return activeWorkspaces.get(workspaceId);
+  const meta = activeWorkspaces.get(workspaceId);
+  if (!meta) return undefined;
+  if (isWorkspaceExpired(meta.createdAt)) {
+    activeWorkspaces.delete(workspaceId);
+    return undefined;
+  }
+  return meta;
+}
+
+async function pruneWorkspaces(): Promise<void> {
+  for (const [id, meta] of activeWorkspaces) {
+    if (isWorkspaceExpired(meta.createdAt)) {
+      activeWorkspaces.delete(id);
+      await fs.rm(meta.dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  while (activeWorkspaces.size >= MAX_ACTIVE_WORKSPACES) {
+    const oldest = [...activeWorkspaces.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
+    if (!oldest) break;
+    activeWorkspaces.delete(oldest[0]);
+    await fs.rm(oldest[1].dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 export function inferLanguage(filePath: string): string {
@@ -476,6 +499,7 @@ async function fetchViaGitHubRestFallback(
 }
 
 export async function importGitHubWorkspace(rawUrl: string): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const parsed = parseGitHubInput(rawUrl);
   const workspaceId = `gh-${parsed.repo}-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
@@ -546,6 +570,7 @@ export async function importGitHubWorkspace(rawUrl: string): Promise<WorkspaceSn
 }
 
 export async function importLocalWorkspace(projectRoot: string): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const workspaceId = `local-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
@@ -595,6 +620,7 @@ export async function importCustomFilesWorkspace(
   name: string,
   inputFiles: Array<{ path: string; content: string }>
 ): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const workspaceId = `custom-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
@@ -645,6 +671,7 @@ export async function importCustomFilesWorkspace(
 }
 
 export async function importBuggyDemoWorkspace(): Promise<WorkspaceSnapshot & { importMeta?: WorkspaceImportMeta }> {
+  await pruneWorkspaces();
   const workspaceId = `demo-${randomUUID().slice(0, 8)}`;
   const targetDir = path.join(WORKSPACES_ROOT, workspaceId);
   await fs.mkdir(targetDir, { recursive: true });
