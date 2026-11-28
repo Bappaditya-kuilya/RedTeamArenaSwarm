@@ -1,0 +1,81 @@
+- generic [ref=e3]:
+  - navigation [ref=e5]:
+    - navigation [ref=e6]:
+      - strong [ref=e10]: Desktop
+      - generic [ref=e47]: Linux
+    - button "Restart machine" [ref=e16] [cursor=pointer]
+  - main:
+    - generic [ref=e20]:
+      - generic [ref=e21]:
+        - generic [ref=e25]: Terminal — bash
+        - button "Maximize window" [ref=e26] [cursor=pointer]
+      - log [ref=e30]:
+        - generic [ref=e48]: "[ 0.028465] kwemu: features fp asimd aes pmull sha1 sha2 crc32 atomics cpuid sha3 sha512 (kwemu implements 0xff, enabled 0xff)"
+        - generic [ref=e49]: "[ 0.029860] Memory: 2052368K/2097088K available (0K kernel code, 645K rwdata, 600K rodata, 24K init, 9515K bss, 44096K reserved, 0K cma-reserved)"
+        - generic [ref=e50]: "[ 0.033650] devtmpfs: initialized"
+        - generic [ref=e51]: "[ 0.036800] posixtimers hash table entries: 512 (order: 0, 4096 bytes, linear)"
+        - generic [ref=e52]: "[ 0.036925] futex hash table entries: 256 (6144 bytes on 1 NUMA nodes, total 6 KiB, linear)."
+        - generic [ref=e53]: "[ 0.037425] NET: Registered PF_NETLINK/PF_ROUTE protocol family"
+        - generic [ref=e54]: "[ 0.040055] Advanced Linux Sound Architecture Driver Initialized."
+        - generic [ref=e55]: "[ 0.043635] clocksource: Switched to clocksource wasm_clock"
+        - generic [ref=e56]: "[ 0.045200] NET: Registered PF_INET protocol family"
+        - generic [ref=e57]: "[ 0.045475] IP idents hash table entries: 32768 (order: 6, 262144 bytes, linear)"
+        - generic [ref=e58]: "[ 0.047405] tcp_listen_portaddr_hash hash table entries: 1024 (order: 1, 8192 bytes, linear)"
+        - generic [ref=e59]: "[ 0.047450] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)"
+        - generic [ref=e60]: "[ 0.047475] TCP established hash table entries: 16384 (order: 5, 131072 bytes, linear)"
+        - generic [ref=e61]: "[ 0.047560] TCP bind hash table entries: 16384 (order: 6, 262144 bytes, linear)"
+        - generic [ref=e62]: "[ 0.047690] TCP: Hash tables configured (established 16384 bind 16384)"
+        - generic [ref=e63]: "[ 0.047890] UDP hash table entries: 1024 (order: 4, 65536 bytes, linear)"
+        - generic [ref=e64]: "[ 0.048115] NET: Registered PF_UNIX/PF_LOCAL protocol family"
+        - generic [ref=e65]: "[ 0.049155] Unpacking initramfs..."
+        - generic [ref=e66]: "[ 0.051575] workingset: timestamp_bits=62 (anon: 57) max_order=19 bucket_order=0 (anon: 0)"
+        - generic [ref=e67]: "[ 0.052445] fuse: init (API version 7.46)"
+        - generic [ref=e68]: "[ 0.052615] 9p: Installing v9fs 9p2000 file system support"
+        - generic [ref=e69]: "[ 0.054310] io scheduler mq-deadline registered"
+        - generic [ref=e70]: "[ 0.054355] io scheduler kyber registered"
+        - generic [ref=e71]: "[ 0.054445] kwfb: no host display"
+        - generic [ref=e72]: "[ 0.058570] Freeing initrd memory: 1524K"
+        - generic [ref=e73]: "[ 0.059435] loop: module loaded"
+        - generic [ref=e74]: "[ 0.059545] kwshm: no host shm"
+        - generic [ref=e75]: "[ 0.060190] kwnet: no host network"
+        - generic [ref=e76]: "[ 0.060395] tun: Universal TUN/TAP device driver, 1.6"
+        - generic [ref=e77]: "[ 0.060685] kwinput: no host input"
+        - generic [ref=e78]: "[ 0.060875] kwsnd: no host audio"
+        - generic [ref=e79]: "[ 0.061340] NET: Registered PF_PACKET protocol family"
+        - generic [ref=e80]: "[ 0.061475] 9pnet: Installing 9P2000 support"
+        - generic [ref=e81]: "[ 0.061605] NET: Registered PF_VSOCK protocol family"
+        - generic [ref=e82]: "[ 0.061785] kwvsock: host vsock, guest CID 3"
+        - generic [ref=e83]: "[ 0.062840] registered taskstats version 1"
+        - generic [ref=e84]: "[ 0.066155] ALSA device list:"
+        - generic [ref=e85]: "[ 0.066210] No soundcards found."
+        - generic [ref=e86]: "[ 0.067105] Freeing unused kernel image (initmem) memory: 24K"
+        - generic [ref=e87]: "[ 0.067150] This architecture does not have kernel memory protection."
+        - generic [ref=e88]: "[ 0.067295] Run /init as init process"
+        - generic [ref=e89]: "unkernel base shell (base-1790052c697a11d3): no distro image (no disk labelled kwroot)"
+        - generic [ref=e90]: "base ~ # uname -a"
+        - generic [ref=e91]: "Linux unkernel 7.3.4+ #61333373f687 Tue Nov 24 17:43:08 UTC 2026 aarch64 Linux"
+        - generic [ref=e92]: "base ~ # cat /etc/os-release"
+        - generic [ref=e93]: "cat: can't open '/etc/os-release': No such file or directory"
+        - generic [ref=e94]: "base ~ # ls -la /"
+        - generic [ref=e95]: total 8
+        - generic [ref=e96]: drwxrwxrwt 14 root root 300 Nov 28 07:00 .
+        - generic [ref=e97]: drwxrwxrwt 14 root root 300 Nov 28 07:00 ..
+        - generic [ref=e98]: drwxr-xr-x 2 root root 6160 Jan 1 1970 bin
+        - generic [ref=e99]: drwxr-xr-x 2 root root 40 Jan 1 1970 data
+        - generic [ref=e100]: drwxr-xr-x 5 root root 660 Nov 28 07:00 dev
+        - generic [ref=e101]: drwxr-xr-x 2 root root 140 Jan 1 1970 etc
+        - generic [ref=e102]: "-rwxr-xr-x 1 root root 7060 Jan 1 1970 init"
+        - generic [ref=e103]: drwxr-xr-x 6 root root 120 Jan 1 1970 kw
+        - generic [ref=e104]: drwxr-xr-x 2 root root 40 Jan 1 1970 mnt
+        - generic [ref=e105]: dr-xr-xr-x 37 root root 0 Nov 28 07:00 proc
+        - generic [ref=e106]: drwx------ 2 root root 60 Nov 28 07:00 root
+        - generic [ref=e107]: drwxr-xr-x 3 root root 100 Nov 28 07:00 run
+        - generic [ref=e108]: dr-xr-xr-x 11 root root 0 Nov 28 07:00 sys
+        - generic [ref=e109]: drwxrwxrwt 2 root root 40 Nov 28 07:00 tmp
+        - generic [ref=e110]: drwxr-xr-x 5 root root 100 Jan 1 1970 usr
+  - contentinfo [ref=e31]:
+    - navigation [ref=e32]:
+      - generic [ref=e33]:
+        - button "Terminal" [ref=e34] [cursor=pointer]
+        - button "Settings" [ref=e38] [cursor=pointer]
+        - button "Restart machine" [ref=e43] [cursor=pointer]

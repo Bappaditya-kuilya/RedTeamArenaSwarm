@@ -1,0 +1,18 @@
+- generic [ref=f4e3]:
+  - navigation [ref=f4e5]:
+    - navigation [ref=f4e6]:
+      - strong [ref=f4e10]: Desktop
+      - generic [ref=f4e14]: Starting…
+    - button "Restart machine" [ref=f4e16] [cursor=pointer]
+  - main:
+    - generic [ref=f4e20]:
+      - generic [ref=f4e21]:
+        - generic [ref=f4e25]: Terminal — bash
+        - button "Maximize window" [ref=f4e26] [cursor=pointer]
+      - log [ref=f4e30]
+  - contentinfo [ref=f4e31]:
+    - navigation [ref=f4e32]:
+      - generic [ref=f4e33]:
+        - button "Terminal" [ref=f4e34] [cursor=pointer]
+        - button "Settings" [ref=f4e38] [cursor=pointer]
+        - button "Restart machine" [ref=f4e43] [cursor=pointer]
