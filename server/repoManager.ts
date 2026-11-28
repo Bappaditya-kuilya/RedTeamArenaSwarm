@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { runTrusted } from './sandbox';
 import type { RepoFileNode, WorkspaceSnapshot } from '../src/types/ide';
 
 const execFileAsync = promisify(execFile);
@@ -359,12 +360,10 @@ async function bootstrapDependenciesIfNeeded(
   }
   const spec = installCommandForPackageManager(pm);
   try {
-    const { stdout, stderr } = await execFileAsync(spec.cmd, spec.args, {
-      cwd: workspaceDir,
-      timeout: 120_000,
-      maxBuffer: 1024 * 1024,
-      env: { ...process.env, CI: '1', npm_config_ignore_scripts: 'true' },
-    });
+    const { stdout, stderr } = await runTrusted(
+      { argv: [spec.cmd, ...spec.args], timeoutMs: 120_000, maxBufferBytes: 1024 * 1024 },
+      workspaceDir
+    );
     const output = [stdout, stderr].filter(Boolean).join('\n').trim().slice(0, 4000) || '(no output)';
     return {
       attempted: true,
@@ -917,12 +916,10 @@ export async function runSafeWorkspaceCommand(
     if (p.re.test(trimmed)) {
       const parts = trimmed.split(/\s+/);
       try {
-        const { stdout, stderr } = await execFileAsync(parts[0], parts.slice(1), {
-          cwd: workspaceDir,
-          timeout: 120_000,
-          maxBuffer: 2 * 1024 * 1024,
-          env: { ...process.env, CI: '1' },
-        });
+        const { stdout, stderr } = await runTrusted(
+          { argv: parts, timeoutMs: 120_000, maxBufferBytes: 2 * 1024 * 1024 },
+          workspaceDir
+        );
         return {
           exitCode: 0,
           output: [stdout, stderr].filter(Boolean).join('\n').trim() || `${parts.join(' ')} completed.`,
@@ -993,10 +990,10 @@ export async function runSafeWorkspaceCommand(
           ...tsFiles,
         ];
     try {
-      const { stdout, stderr } = await execFileAsync(tscBin, tscArgs, {
-        cwd: workspaceDir,
-        timeout: 15_000,
-      });
+      const { stdout, stderr } = await runTrusted(
+        { argv: [tscBin, ...tscArgs], timeoutMs: 15_000, maxBufferBytes: 2 * 1024 * 1024 },
+        workspaceDir
+      );
       return {
         exitCode: 0,
         output: [stdout, stderr].filter(Boolean).join('\n').trim() || `tsc --noEmit: 0 errors (${tsFiles.length} files checked).`,
@@ -1021,10 +1018,9 @@ export async function runSafeWorkspaceCommand(
     const tsxBin = path.resolve(process.cwd(), 'node_modules/.bin/tsx');
     const useTsx = trimmed.startsWith('tsx') || testFiles.some((f) => /\.tsx?$/i.test(f));
     try {
-      const { stdout, stderr } = await execFileAsync(
-        useTsx ? tsxBin : 'node',
-        ['--test', ...testFiles],
-        { cwd: workspaceDir, timeout: 10_000, env: { ...process.env, NODE_ENV: 'test' } }
+      const { stdout, stderr } = await runTrusted(
+        { argv: [useTsx ? tsxBin : 'node', '--test', ...testFiles], timeoutMs: 10_000, maxBufferBytes: 2 * 1024 * 1024 },
+        workspaceDir
       );
       return {
         exitCode: 0,

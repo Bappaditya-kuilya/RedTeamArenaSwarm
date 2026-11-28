@@ -1,7 +1,6 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { runTrusted } from './sandbox';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { analyzeBugsInCode, applyDiagnosticFixToContent } from '../src/engine/bugAnalyzer';
 import { scanSourceCode } from '../src/engine/realScanner';
@@ -19,8 +18,6 @@ import {
   writeWorkspaceFile,
 } from './repoManager';
 import { runParallelDebugSwarm } from './subagentRunner';
-
-const execFileAsync = promisify(execFile);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -228,10 +225,10 @@ async function countFileTscErrors(
       ];
   let out = '';
   try {
-    const { stdout, stderr } = await execFileAsync(tscBin, args, {
-      cwd: workspaceDir,
-      timeout: 15_000,
-    });
+    const { stdout, stderr } = await runTrusted(
+      { argv: [tscBin, ...args], timeoutMs: 15_000, maxBufferBytes: 2 * 1024 * 1024 },
+      workspaceDir
+    );
     out = [stdout, stderr].filter(Boolean).join('\n');
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string };
@@ -270,11 +267,10 @@ async function runTargetedTestCheck(
   const tsxBin = path.resolve(process.cwd(), 'node_modules/.bin/tsx');
   const cmd = hasTs ? tsxBin : 'node';
   try {
-    await execFileAsync(cmd, ['--test', filePath], {
-      cwd: workspaceDir,
-      timeout: 15_000,
-      env: { ...process.env, NODE_ENV: 'test' },
-    });
+    await runTrusted(
+      { argv: [cmd, '--test', filePath], timeoutMs: 15_000, maxBufferBytes: 2 * 1024 * 1024 },
+      workspaceDir
+    );
     return { ran: true, failed: 0, exitCode: 0 };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; code?: number };

@@ -1,7 +1,6 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { runTrusted } from './sandbox';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { analyzeBugsInCode } from '../src/engine/bugAnalyzer';
 import { scanSourceCode } from '../src/engine/realScanner';
@@ -11,8 +10,6 @@ import type {
   TestRunResult,
   TscRunResult,
 } from '../src/types/ide';
-
-const execFileAsync = promisify(execFile);
 
 async function pathExists(p: string): Promise<boolean> {
   try {
@@ -204,10 +201,10 @@ async function runTypeScriptSubagent(
 
   let rawOutput = '';
   try {
-    const { stdout, stderr } = await execFileAsync(tscBin, args, {
-      cwd: workspaceDir,
-      timeout: 20_000,
-    });
+    const { stdout, stderr } = await runTrusted(
+      { argv: [tscBin, ...args], timeoutMs: 20_000, maxBufferBytes: 2 * 1024 * 1024 },
+      workspaceDir
+    );
     rawOutput = [stdout, stderr].filter(Boolean).join('\n').trim();
   } catch (err) {
     const execErr = err as { stdout?: string; stderr?: string; message?: string };
@@ -355,7 +352,10 @@ async function runTestSubagent(
   // 1. Real syntax validation via `node --check` on JS files
   for (const jsRel of jsFiles.slice(0, jsCheckCap)) {
     try {
-      await execFileAsync('node', ['--check', jsRel], { cwd: workspaceDir, timeout: 4000 });
+      await runTrusted(
+        { argv: ['node', '--check', jsRel], timeoutMs: 4000, maxBufferBytes: 1024 * 1024 },
+        workspaceDir
+      );
       outputChunks.push(`node --check ${jsRel}: ok`);
     } catch (err) {
       const execErr = err as { stderr?: string; message?: string };
@@ -431,12 +431,10 @@ async function runTestSubagent(
       projectTestRan = true;
       command = spec.label;
       try {
-        const { stdout, stderr } = await execFileAsync(spec.cmd, spec.args, {
-          cwd: workspaceDir,
-          timeout: 45_000,
-          maxBuffer: 2 * 1024 * 1024,
-          env: { ...process.env, NODE_ENV: 'test', CI: '1' },
-        });
+        const { stdout, stderr } = await runTrusted(
+          { argv: [spec.cmd, ...spec.args], timeoutMs: 45_000, maxBufferBytes: 2 * 1024 * 1024 },
+          workspaceDir
+        );
         const combined = [stdout, stderr].filter(Boolean).join('\n').trim();
         outputChunks.push(`$ ${command} (package.json scripts.test)\n${combined || '(no output)'}`);
         const passMatch = combined.match(/#\s*pass\s+(\d+)/i);
@@ -492,11 +490,10 @@ async function runTestSubagent(
     const args = ['--test', ...targetTests];
     command = `${hasTsTests ? 'tsx' : 'node'} ${args.join(' ')}`;
     try {
-      const { stdout, stderr } = await execFileAsync(cmdBin, args, {
-        cwd: workspaceDir,
-        timeout: 20_000,
-        env: { ...process.env, NODE_ENV: 'test' },
-      });
+      const { stdout, stderr } = await runTrusted(
+        { argv: [cmdBin, ...args], timeoutMs: 20_000, maxBufferBytes: 2 * 1024 * 1024 },
+        workspaceDir
+      );
       const combined = [stdout, stderr].filter(Boolean).join('\n').trim();
       outputChunks.push(`$ ${command}\n${combined || '(no output)'}`);
       const passMatch = combined.match(/#\s*pass\s+(\d+)/i);
