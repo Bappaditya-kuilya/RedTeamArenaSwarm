@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runTrusted } from './sandbox';
+import { emitProgress, type ProgressPhase } from './progress';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { analyzeBugsInCode } from '../src/engine/bugAnalyzer';
 import { scanSourceCode } from '../src/engine/realScanner';
@@ -10,6 +11,28 @@ import type {
   TestRunResult,
   TscRunResult,
 } from '../src/types/ide';
+
+function reportProgress(
+  workspaceDir: string,
+  agentId: string,
+  agentName: string,
+  color: string,
+  phase: ProgressPhase,
+  filePath: string,
+  line: number,
+  detail?: string
+): void {
+  emitProgress(path.basename(workspaceDir), {
+    type: 'progress',
+    agentId,
+    agentName,
+    color,
+    phase,
+    filePath,
+    line,
+    detail,
+  });
+}
 
 async function pathExists(p: string): Promise<boolean> {
   try {
@@ -147,6 +170,10 @@ async function runTypeScriptSubagent(
     (p) => /\.(ts|tsx)$/i.test(p) && !p.endsWith('.d.ts')
   );
 
+  if (tsFiles.length > 0) {
+    reportProgress(workspaceDir, 'tsc', 'TypeScript', '#3178c6', 'scanning', tsFiles[0], 1, 'tsc --noEmit');
+  }
+
   if (tsFiles.length === 0) {
     const elapsedMs = Date.now() - t0;
     return {
@@ -283,6 +310,9 @@ async function runTypeScriptSubagent(
     suppressedOutOfSnapshot ? `${suppressedOutOfSnapshot} diagnostics outside workspace omitted` : null,
   ].filter(Boolean);
   const header = `tsc --noEmit: ${diagnostics.length} diagnostics, ${limitationNotes.join('; ')} (${elapsedMs}ms).`;
+  for (const diag of diagnostics.slice(0, 3)) {
+    reportProgress(workspaceDir, 'tsc', 'TypeScript', '#3178c6', 'scanning', diag.filePath, diag.line, diag.code);
+  }
   return {
     agent: {
       id: 'subagent-tsc',
@@ -337,6 +367,9 @@ async function runTestSubagent(
 
   const testFiles = Object.keys(fileContents).filter((p) => /\.(test|spec)\.(js|mjs|cjs|ts|tsx)$/i.test(p));
   const jsFiles = Object.keys(fileContents).filter((p) => /\.(js|mjs|cjs)$/i.test(p));
+  if (testFiles.length > 0) {
+    reportProgress(workspaceDir, 'tests', 'Tests', '#89d185', 'scanning', testFiles[0], 1, 'test discovery');
+  }
   const jsCheckCap = 20;
   const testCap = 25;
 

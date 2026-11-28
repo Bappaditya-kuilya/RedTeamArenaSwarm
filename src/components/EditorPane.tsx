@@ -151,6 +151,7 @@ export function EditorPane({
   return (
     <section
       data-editor-pane={paneId}
+      data-file-path={activeFilePath}
       onClick={onFocusPane}
       aria-label={paneId === 'primary' ? 'Primary Editor Pane' : 'Split Editor Pane'}
       className={`flex-1 flex flex-col min-w-0 min-h-0 bg-[#1e1e1e] ${

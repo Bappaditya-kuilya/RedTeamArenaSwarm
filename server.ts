@@ -15,6 +15,7 @@ import {
 } from './server/repoManager';
 import { runParallelDebugSwarm } from './server/subagentRunner';
 import { applyPatchAtomically } from './server/patch';
+import { emitProgress, subscribe } from './server/progress';
 import { isAuthorized, isOriginAllowed } from './server/auth';
 import { publicError } from './server/errors';
 import type { CodeDiagnostic } from './src/types/ide';
@@ -66,6 +67,23 @@ app.use('/api', (req, res, next) => {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+app.get('/api/repo/:workspaceId/progress', (req, res) => {
+  const meta = getWorkspaceMeta(req.params.workspaceId);
+  if (!meta) {
+    return res.status(404).json({ error: 'Workspace session not found.' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const unsubscribe = subscribe(meta.workspaceId, (event) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  });
+  res.on('close', unsubscribe);
 });
 
 app.post('/api/repo/import', async (req, res) => {
@@ -166,6 +184,20 @@ app.post('/api/repo/:workspaceId/apply-fix', async (req, res) => {
     };
 
     const before = await readAllTextFiles(meta.dir);
+    const focus = diagnostics.find((d) => d.id === diagnosticId) ?? diagnostics.find((d) => !d.fixed) ?? diagnostics[0];
+    if (focus) {
+      emitProgress(meta.workspaceId, {
+        type: 'progress',
+        agentId: 'fixer',
+        agentName: 'Repair',
+        color: '#e2c08d',
+        phase: 'patching',
+        filePath: focus.filePath,
+        line: focus.line,
+        detail: focus.code,
+      });
+    }
+
     const result = await applyPatchAtomically({
       fileContents: before.fileContents,
       beforeDiagnostics: diagnostics,
@@ -187,6 +219,19 @@ app.post('/api/repo/:workspaceId/apply-fix', async (req, res) => {
       computeWorkspaceGitDiff(meta.dir),
       getWorkspaceFileStatuses(meta.dir),
     ]);
+
+    if (focus) {
+      emitProgress(meta.workspaceId, {
+        type: 'progress',
+        agentId: 'fixer',
+        agentName: 'Repair',
+        color: '#e2c08d',
+        phase: result.verification === 'reverted' ? 'done' : 'verifying',
+        filePath: focus.filePath,
+        line: focus.line,
+        detail: result.verification,
+      });
+    }
 
     console.log(
       `[apply-fix] workspace=${meta.workspaceId} applied=${result.appliedCount} verification=${result.verification} regression=${result.regression ?? 'none'} remaining=${result.diagnostics.length}`

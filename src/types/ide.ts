@@ -114,6 +114,18 @@ export interface DebugRunResponse {
   };
 }
 
+export interface ProgressEvent {
+  type: 'progress';
+  agentId: string;
+  agentName: string;
+  color: string;
+  phase: 'scanning' | 'patching' | 'verifying' | 'done';
+  filePath: string;
+  line: number;
+  column?: number;
+  detail?: string;
+}
+
 export interface ApplyFixResponse {
   workspaceId: string;
   appliedCount: number;

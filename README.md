@@ -9,6 +9,7 @@ An evidence-first debugging workbench. Import a repository, run real checks, app
 - Apply a single suggested patch, all suggested patches, or a manual edit. The server re-scans after each write and keeps or reverts based on the result.
 - Inspect git diff, file status, and a read-only terminal (`help`, `ls`, `git status`, `git diff`, `tsc --noEmit`, `tsx --test`, `node --test`, `cat <file>`).
 - Reset the workspace to its clean baseline.
+- Three small activity markers follow the actual file and line of the running TypeScript check, test discovery, or repair. They hide when their file is not open; they do not wander or simulate typing.
 
 It does not run an autonomous fixer, generate features from prompts, or accept shell commands from the browser. Those were removed. See `REBUILD.md` for the reasoning.
 

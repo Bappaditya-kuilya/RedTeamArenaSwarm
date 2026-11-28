@@ -31,6 +31,7 @@ import type {
   GitFileStatus,
   WorkspaceSnapshot,
 } from '../types/ide';
+import { AgentCursorsOverlay } from './AgentCursorsOverlay';
 import { EditorPane } from './EditorPane';
 import { ExplorerTree } from './ExplorerTree';
 
@@ -121,6 +122,7 @@ export function IdeDebuggerView({
   onSaveManualEdit,
   onResetGit,
 }: IdeDebuggerViewProps) {
+  const workbenchCanvasRef = useRef<HTMLDivElement | null>(null);
   const [repoInput, setRepoInput] = useState('califa/swarm-site');
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>('explorer');
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
@@ -308,7 +310,7 @@ export function IdeDebuggerView({
     'bg-[#3c3c3c] border border-[#3c3c3c] text-[#cccccc] placeholder:text-[#858585] focus:outline-none focus:border-[#007acc] rounded-sm';
 
   return (
-    <div className="relative h-screen w-screen flex flex-col bg-[#1e1e1e] text-[#cccccc] overflow-hidden select-none">
+    <div ref={workbenchCanvasRef} className="relative h-screen w-screen flex flex-col bg-[#1e1e1e] text-[#cccccc] overflow-hidden select-none">
       {/* Title / Command bar */}
       <header className="bg-[#3c3c3c] border-b border-[#2b2b2b] shrink-0">
         <div className="h-[35px] px-2 flex items-center justify-between gap-2">
@@ -1163,6 +1165,7 @@ export function IdeDebuggerView({
         </div>
       </footer>
 
+      <AgentCursorsOverlay workspaceId={workspace?.workspaceId ?? null} containerRef={workbenchCanvasRef} />
     </div>
   );
 }
