@@ -49,4 +49,4 @@ npx serve unkernel-clone -l 3115
 
 A temporary public URL can be added with `npx cloudflared tunnel --url http://127.0.0.1:3115`.
 
-The clone is branded **ArenaOS**. A small **Task** button sits above the dock: click it, type a task such as `open settings`, `open docs`, `show control center`, `maximize window`, or `close settings`, and the ten cursors appear, move to the relevant controls, click them, then hide when the task is done. Cursors stay hidden until a task is submitted.
+The clone is branded **ArenaOS**. A small **Task** button sits above the dock. Click it and give an instruction; the ten cursors appear, move to the relevant controls, act, then hide. Supported tasks include shell commands (`run uname -a`, `echo hello`), apps (`open terminal`, `open settings`, `open docs`, `open apps`), status (`show control center`), window control (`maximize window`, `close settings`), and settings (`wallpaper midnight`, `font size 18`). Chain steps with `then`, for example `open settings then wallpaper midnight`. Type `help` in the task box for the built-in list. Cursors stay hidden until a task is submitted.

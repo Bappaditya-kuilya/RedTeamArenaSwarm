@@ -13,7 +13,7 @@
     while ((node = walker.nextNode())) {
       const parent = node.parentElement;
       if (!parent || SKIP_TAGS.has(parent.tagName)) continue;
-      if (parent.closest('.arena-cursors, .arena-task, .arena-toast')) continue;
+      if (parent.closest('.arena-cursors, .arena-task, .arena-toast, [data-app="terminal"], .term-tab, [role="log"], #tb-boot')) continue;
       const isMenuBrand = node.nodeValue.trim() === 'Desktop' && Boolean(parent.closest('header'));
       if (!/unkernel/i.test(node.nodeValue) && !isMenuBrand) continue;
       replacements.push([
@@ -35,45 +35,140 @@
   });
   observer.observe(document.body, { subtree: true, childList: true, characterData: true });
 
+  const find = {
+    terminalTile: () => [...document.querySelectorAll('button')].find((b) => /Terminal/i.test(b.getAttribute('aria-label') || '')),
+    settingsTile: () => document.querySelector('[aria-label="Settings"]'),
+    docsTile: () => [...document.querySelectorAll('button')].find((b) => /Docs/i.test(b.getAttribute('aria-label') || '')),
+    appsTile: () => [...document.querySelectorAll('button')].find((b) => /Apps/i.test(b.getAttribute('aria-label') || '')),
+    controlCenter: () => document.querySelector('[aria-label*="Control Center"]'),
+    titleBar: () => document.querySelector('.wm-title'),
+    closeButton: () => {
+      const title = [...document.querySelectorAll('.wm-title')].find((n) => /Settings|Terminal/.test(n.textContent || ''));
+      return title?.parentElement?.querySelector('button[title="Close"]') ?? null;
+    },
+    terminalInput: () =>
+      document.querySelector('.term-tab.focused textarea[aria-label="Terminal"]') ||
+      [...document.querySelectorAll('textarea[aria-label="Terminal"]')].find(
+        (t) => !t.parentElement.classList.contains('term-hidden')
+      ) ||
+      document.querySelector('textarea[aria-label="Terminal"]'),
+    fontSlider: () => document.querySelector('input[type="range"]'),
+    swatch: (name) => [...document.querySelectorAll('.wallpaper-swatch, button[aria-label]')].find(
+      (b) => name && (b.getAttribute('aria-label') || '').toLowerCase().includes(name.toLowerCase())
+    ),
+  };
+
   function click(element) {
-    element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, button: 0 }));
+    element?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, button: 0 }));
   }
 
   function doubleClick(element) {
-    element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window, button: 0 }));
+    element?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window, button: 0 }));
   }
 
-  const TARGETS = [
-    { label: 'Terminal', pick: () => document.querySelector('[aria-label*="Terminal"]'), run: click },
-    { label: 'Settings', pick: () => document.querySelector('[aria-label="Settings"]'), run: click },
-    { label: 'Docs', pick: () => document.querySelector('[aria-label*="Docs"]'), run: click },
-    { label: 'Control Center', pick: () => document.querySelector('[aria-label*="Control Center"]'), run: click },
-    { label: 'Apps', pick: () => document.querySelector('[aria-label*="Apps"]'), run: click },
-    { label: 'Title bar', pick: () => document.querySelector('.wm-title'), run: doubleClick },
-    {
-      label: 'Close window',
-      pick: () => {
-        const titles = [...document.querySelectorAll('.wm-title')];
-        const win = titles.find((node) => /Settings|Terminal/.test(node.textContent || ''));
-        return win?.parentElement?.querySelector('button[title="Close"]') ?? null;
-      },
-      run: click,
-    },
-    { label: 'CPU', pick: () => document.querySelector('[aria-label*="CPU"]'), run: click },
-    { label: 'Memory', pick: () => document.querySelector('[aria-label*="Memory"]'), run: click },
-    { label: 'Desktop', pick: () => document.querySelector('main#desktop') || document.querySelector('main'), run: click },
-  ];
+  function typeCommand(command) {
+    const input = find.terminalInput();
+    if (!input) return;
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(input, command);
+    input.dispatchEvent(new InputEvent('input', { data: command, inputType: 'insertText', bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true }));
+  }
 
-  const KEYWORDS = [
-    { test: /terminal|shell|console/i, steps: ['Terminal'] },
-    { test: /setting|preference|wallpaper|machine/i, steps: ['Settings'] },
-    { test: /docs?|documentation|help/i, steps: ['Docs'] },
-    { test: /control center|status|cpu|memory|resources/i, steps: ['Control Center'] },
-    { test: /apps?|launcher/i, steps: ['Apps'] },
-    { test: /maximi[sz]e|full ?screen/i, steps: ['Title bar'] },
-    { test: /close|hide|minimi[sz]e/i, steps: ['Close window'] },
-    { test: /inspect|check resources/i, steps: ['CPU', 'Memory'] },
-  ];
+  function setFontSize(value) {
+    const slider = find.fontSlider();
+    if (!slider) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(slider, String(value));
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  const ACTIONS = {
+    terminal: {
+      label: 'Terminal',
+      pick: find.terminalTile,
+      run: (element) => {
+        const active = find.terminalInput();
+        if (active && !active.parentElement.classList.contains('term-hidden')) {
+          active.focus();
+          return;
+        }
+        click(element);
+      },
+    },
+    settings: { label: 'Settings', pick: find.settingsTile, run: click },
+    docs: { label: 'Docs', pick: find.docsTile, run: click },
+    apps: { label: 'Apps', pick: find.appsTile, run: click },
+    status: { label: 'Control Center', pick: find.controlCenter, run: click },
+    maximize: { label: 'Title bar', pick: find.titleBar, run: doubleClick },
+    close: { label: 'Close window', pick: find.closeButton, run: click },
+    type: (command) => ({
+      label: `Run: ${command}`,
+      pick: find.terminalInput,
+      run: () => typeCommand(command),
+    }),
+    wallpaper: (name) => ({
+      label: `Wallpaper: ${name}`,
+      pick: () => find.swatch(name),
+      run: (element) => click(element),
+    }),
+    fontSize: (size) => ({
+      label: `Font size: ${size}`,
+      pick: find.fontSlider,
+      run: () => setFontSize(size),
+    }),
+  };
+
+  const SHELL_VERBS = /^(ls|cd|pwd|echo|cat|uname|whoami|date|ps|free|df|du|id|hostname|mkdir|touch|rm|cp|mv|grep|head|tail|wc|env|uptime|clear|help)\b/i;
+
+  function planTask(text) {
+    const parts = text
+      .split(/\bthen\b|\bafter that\b|;|\band (?=(?:open|close|show|run|type|set|maximi[sz]e|go|give))/i)
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    const steps = [];
+    for (const part of parts) {
+      const commandMatch = part.match(/(?:run|execute|type|enter|command)\s+(.+)$/i);
+      if (commandMatch) {
+        const command = commandMatch[1].replace(/[.!?]+$/, '').trim();
+        steps.push(ACTIONS.terminal, ACTIONS.type(command));
+        continue;
+      }
+
+      const wallpaperMatch = part.match(/wallpaper\s+(?:to\s+)?([a-z]+)/i);
+      if (wallpaperMatch) {
+        steps.push(ACTIONS.settings, ACTIONS.wallpaper(wallpaperMatch[1]));
+        continue;
+      }
+
+      const fontMatch = part.match(/(?:font\s*size|text\s*size)\s*(?:to\s*)?(\d+)/i);
+      if (fontMatch) {
+        steps.push(ACTIONS.settings, ACTIONS.fontSize(Number(fontMatch[1])));
+        continue;
+      }
+
+      if (/maximi[sz]e|full ?screen/i.test(part)) { steps.push(ACTIONS.maximize); continue; }
+      if (/close|hide|minimi[sz]e/i.test(part)) { steps.push(ACTIONS.close); continue; }
+      if (/terminal|shell|console/i.test(part)) { steps.push(ACTIONS.terminal); continue; }
+      if (/setting|preference|machine/i.test(part)) { steps.push(ACTIONS.settings); continue; }
+      if (/docs?|documentation/i.test(part)) { steps.push(ACTIONS.docs); continue; }
+      if (/control center|status|resources|cpu|memory/i.test(part)) { steps.push(ACTIONS.status); continue; }
+      if (/apps?|launcher/i.test(part)) { steps.push(ACTIONS.apps); continue; }
+
+      const cleaned = part.replace(/^(?:please|can you|could you|would you|just|now)\s+/i, '');
+      if (SHELL_VERBS.test(cleaned)) {
+        steps.push(ACTIONS.terminal, ACTIONS.type(cleaned.replace(/[.!?]+$/, '')));
+        continue;
+      }
+
+      return null;
+    }
+    return steps.length ? steps : null;
+  }
 
   const COLORS = [
     '#4dabf7', '#69db7c', '#ffd43b', '#ff922b', '#e599f7',
@@ -104,7 +199,6 @@
       node,
       label: node.querySelector('.arena-cursor-label'),
       role,
-      targetIndex: index % TARGETS.length,
       point: {
         x: window.innerWidth * (0.2 + (index % 5) * 0.15),
         y: window.innerHeight * (0.3 + Math.floor(index / 5) * 0.3),
@@ -123,11 +217,11 @@
     '<path d="M9 11l5.5 5L9 21M16.5 21.5H23" stroke="#ededed" stroke-width="2.6" stroke-linecap="round" fill="none"/>' +
     '</svg><span>Task</span></button>' +
     '<form class="arena-task-panel" hidden>' +
-    '<input class="arena-task-input" type="text" maxlength="120" autocomplete="off" ' +
-    'placeholder="Tell the cursors what to do…" aria-label="Task" />' +
+    '<input class="arena-task-input" type="text" maxlength="160" autocomplete="off" ' +
+    'placeholder="Tell ArenaOS what to do…" aria-label="Task" />' +
     '<button class="arena-task-go" type="submit">Run</button>' +
     '</form>' +
-    '<div class="arena-task-hint" hidden>open terminal · open settings · open docs · show control center · maximize window · close settings</div>';
+    '<div class="arena-task-hint" hidden>run uname -a · open settings then wallpaper midnight · font size 18 · open docs · maximize window · help</div>';
   document.body.appendChild(task);
 
   const launch = task.querySelector('.arena-task-launch');
@@ -145,7 +239,7 @@
     toast.textContent = message;
     toast.hidden = false;
     window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => { toast.hidden = true; }, 3200);
+    toastTimer = window.setTimeout(() => { toast.hidden = true; }, 4200);
   }
 
   launch.addEventListener('click', () => {
@@ -165,25 +259,19 @@
     hint.hidden = true;
     input.value = '';
 
-    const match = KEYWORDS.find((item) => item.test.test(text));
-    if (!match) {
-      notify(`I can't do that yet. Try: ${hint.textContent}`);
+    if (/^help\b/i.test(text)) {
+      notify('I can: run shell commands, open terminal/settings/docs/apps, show status, maximize or close windows, change wallpaper, set font size. Chain with "then".');
       return;
     }
 
-    const stepIndices = match.steps
-      .map((label) => TARGETS.findIndex((target) => target.label === label))
-      .filter((index) => index >= 0);
-    if (stepIndices.length === 0) {
-      notify('That part of the desktop is not open right now.');
+    const steps = planTask(text);
+    if (!steps) {
+      notify('I could not plan that. Try "run uname -a", "open settings then wallpaper midnight", or "help".');
       return;
     }
 
-    agents.forEach((agent, index) => {
-      agent.targetIndex = stepIndices[index % stepIndices.length];
-      agent.acted = false;
-    });
-    run = { text, stepIndices, index: 0, nextAt: performance.now() + 1500, doneAt: 0 };
+    agents.forEach((agent, index) => { agent.stepIndex = index % steps.length; });
+    run = { text, steps, index: 0, nextAt: performance.now() + 1500, doneAt: 0 };
     notify(`Working on: ${text}`);
   });
 
@@ -194,16 +282,15 @@
       return;
     }
 
-    if (now >= run.nextAt && run.index < run.stepIndices.length) {
-      const agent = agents[run.index % agents.length];
-      const target = TARGETS[agent.targetIndex];
-      const element = target.pick();
+    if (now >= run.nextAt && run.index < run.steps.length) {
+      const step = run.steps[run.index];
+      const element = step.pick();
       if (element) {
-        try { target.run(element); } catch { /* target changed mid-run */ }
+        try { step.run(element); } catch { /* target replaced mid-run */ }
       }
       run.index++;
       run.nextAt = now + 1300;
-      if (run.index >= run.stepIndices.length) run.doneAt = now + 2200;
+      if (run.index >= run.steps.length) run.doneAt = now + 2200;
     }
 
     if (run.doneAt && now >= run.doneAt) {
@@ -215,8 +302,8 @@
 
     for (let i = 0; i < agents.length; i++) {
       const agent = agents[i];
-      const target = TARGETS[agent.targetIndex];
-      const element = target.pick();
+      const step = run.steps[agent.stepIndex % run.steps.length];
+      const element = step.pick();
       const point = element
         ? (() => {
             const rect = element.getBoundingClientRect();
@@ -241,7 +328,7 @@
       const near = Math.hypot(point.x - agent.point.x, point.y - agent.point.y) < 8;
       if (near && !agent.acted) {
         agent.acted = true;
-        agent.label.textContent = `${agent.role} · ${target.label}`;
+        agent.label.textContent = `${agent.role} · ${step.label}`;
       }
       if (!near) agent.acted = false;
     }
