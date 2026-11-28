@@ -7,28 +7,20 @@ import {
   computeWorkspaceGitDiff,
   getWorkspaceFileStatuses,
   getWorkspaceMeta,
-  importBuggyDemoWorkspace,
   importCustomFilesWorkspace,
   importGitHubWorkspace,
-  importLocalWorkspace,
   readAllTextFiles,
   revertWorkspaceChanges,
   writeWorkspaceFile,
 } from './server/repoManager';
 import { runParallelDebugSwarm } from './server/subagentRunner';
-import { runAutonomousFeatureBuild } from './server/swarmComposer';
-import { runAutonomousSwarmFix } from './server/swarmFixer';
 import {
   applyAllFixesToFiles,
   applyDiagnosticFixToContent,
 } from './src/engine/bugAnalyzer';
 import { isAuthorized, isOriginAllowed } from './server/auth';
 import { publicError } from './server/errors';
-import type { CodeDiagnostic, CursorSpeed } from './src/types/ide';
-
-function parseSpeed(val: unknown): CursorSpeed {
-  return val === 'normal' || val === 'fast' ? val : 'slow';
-}
+import type { CodeDiagnostic } from './src/types/ide';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,6 +28,9 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
+const AI_ENABLED = Boolean(
+  process.env.GEMINI_API_KEY && !/^(MY_GEMINI_API_KEY|placeholder)$/i.test(process.env.GEMINI_API_KEY)
+);
 
 app.use(express.json({ limit: '2mb' }));
 
@@ -79,21 +74,11 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/repo/import', async (req, res) => {
   try {
     const { source, repoUrl, name, files } = req.body as {
-      source?: 'github' | 'workspace' | 'custom' | 'demo';
+      source?: 'github' | 'custom';
       repoUrl?: string;
       name?: string;
       files?: Array<{ path: string; content: string }>;
     };
-
-    if (source === 'workspace') {
-      const snapshot = await importLocalWorkspace(__dirname);
-      return res.json(snapshot);
-    }
-
-    if (source === 'demo') {
-      const snapshot = await importBuggyDemoWorkspace();
-      return res.json(snapshot);
-    }
 
     if (source === 'custom' && Array.isArray(files) && files.length > 0) {
       const snapshot = await importCustomFilesWorkspace(name || 'custom/project', files);
@@ -117,9 +102,8 @@ app.post('/api/repo/:workspaceId/debug', async (req, res) => {
     if (!meta) {
       return res.status(404).json({ error: 'Workspace session expired or not found. Re-import the repository.' });
     }
-    const { useAi = true } = (req.body || {}) as { useAi?: boolean };
     const { fileContents } = await readAllTextFiles(meta.dir);
-    const result = await runParallelDebugSwarm(meta.dir, fileContents, useAi);
+    const result = await runParallelDebugSwarm(meta.dir, fileContents, AI_ENABLED);
     const [gitDiff, fileStatuses] = await Promise.all([
       computeWorkspaceGitDiff(meta.dir),
       getWorkspaceFileStatuses(meta.dir),
@@ -132,112 +116,6 @@ app.post('/api/repo/:workspaceId/debug', async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json(publicError(err, 'Debug run failed.', 'DEBUG_FAILED'));
-  }
-});
-
-app.post('/api/repo/:workspaceId/swarm-fix', async (req, res) => {
-  const meta = getWorkspaceMeta(req.params.workspaceId);
-  if (!meta) {
-    return res.status(404).json({ error: 'Workspace session expired or not found.' });
-  }
-
-  const { useAi = true, speed } = (req.body || {}) as {
-    agentCount?: number;
-    useAi?: boolean;
-    speed?: CursorSpeed;
-  };
-  const agentCount = 10;
-
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
-
-  let closed = false;
-  res.on('close', () => {
-    closed = true;
-  });
-
-  const isClosed = () => closed;
-  try {
-    await runAutonomousSwarmFix({
-      workspaceId: meta.workspaceId,
-      workspaceDir: meta.dir,
-      agentCount,
-      speed: parseSpeed(speed),
-      useAi,
-      isCancelled: isClosed,
-      emit: (event) => {
-        if (!closed) {
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
-        }
-      },
-    });
-  } catch (err) {
-    if (!closed) {
-      const safe = publicError(err, 'Swarm fix failed.', 'SWARM_FIX_FAILED');
-      res.write(`data: ${JSON.stringify({ type: 'error', message: safe.error, code: safe.code, correlationId: safe.correlationId })}\n\n`);
-    }
-  } finally {
-    if (!closed) {
-      res.end();
-    }
-  }
-});
-
-app.post('/api/repo/:workspaceId/composer', async (req, res) => {
-  const meta = getWorkspaceMeta(req.params.workspaceId);
-  if (!meta) {
-    return res.status(404).json({ error: 'Workspace session expired or not found.' });
-  }
-
-  const { prompt, useAi = true, speed } = (req.body || {}) as {
-    prompt?: string;
-    agentCount?: number;
-    useAi?: boolean;
-    speed?: CursorSpeed;
-  };
-  const agentCount = 10;
-
-  if (!prompt || typeof prompt !== 'string' || prompt.trim().length < 3) {
-    return res.status(400).json({ error: 'Enter a feature or code instruction for the Cursor swarm.' });
-  }
-
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
-
-  let closed = false;
-  res.on('close', () => {
-    closed = true;
-  });
-
-  const isClosed = () => closed;
-  try {
-    await runAutonomousFeatureBuild({
-      workspaceId: meta.workspaceId,
-      workspaceDir: meta.dir,
-      prompt: prompt.trim(),
-      agentCount,
-      speed: parseSpeed(speed),
-      useAi,
-      isCancelled: isClosed,
-      emit: (event) => {
-        if (!closed) {
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
-        }
-      },
-    });
-  } catch (err) {
-    if (!closed) {
-      const safe = publicError(err, 'Composer failed.', 'COMPOSER_FAILED');
-      res.write(`data: ${JSON.stringify({ type: 'error', message: safe.error, code: safe.code, correlationId: safe.correlationId })}\n\n`);
-    }
-  } finally {
-    if (!closed) {
-      res.end();
-    }
   }
 });
 
@@ -283,13 +161,11 @@ app.post('/api/repo/:workspaceId/apply-fix', async (req, res) => {
       diagnosticId,
       applyAll = false,
       manualEdit,
-      useAi = false,
     } = req.body as {
       diagnostics?: CodeDiagnostic[];
       diagnosticId?: string;
       applyAll?: boolean;
       manualEdit?: { filePath: string; content: string };
-      useAi?: boolean;
     };
 
     const before = await readAllTextFiles(meta.dir);
@@ -330,7 +206,7 @@ app.post('/api/repo/:workspaceId/apply-fix', async (req, res) => {
 
     // Truthful post-fix state: recompute diff/status and re-scan/verify. Do not mark fixed without evidence.
     const after = await readAllTextFiles(meta.dir);
-    const verification = await runParallelDebugSwarm(meta.dir, after.fileContents, Boolean(useAi));
+    const verification = await runParallelDebugSwarm(meta.dir, after.fileContents, AI_ENABLED);
     const [gitDiff, fileStatuses] = await Promise.all([
       computeWorkspaceGitDiff(meta.dir),
       getWorkspaceFileStatuses(meta.dir),
