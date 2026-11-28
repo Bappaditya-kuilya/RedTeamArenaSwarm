@@ -36,3 +36,15 @@ Boot needs JSPI (`WebAssembly.Suspending`): Chrome/Edge 137+, Firefox 153+, Safa
 - One CPU, no SMP. No inbound networking or server-side state.
 - No file persistence unless a data disk is enabled.
 - CPU-heavy guest programs run slower than native. A wasm trap ends the session.
+
+## Exact unkernel.dev clone
+
+`unkernel-clone/` is a mirrored static copy of the deployed unkernel.dev site (MIT, `LICENSE-MIT` included). It boots the full desktop with Debian by default, including the menu bar, dock, window manager, wallpaper, settings, and terminal. The kernel WASM and distro images are fetched from `mirror.unkernel.dev`, so this copy needs internet access at runtime.
+
+Serve it locally with:
+
+```bash
+npx serve unkernel-clone -l 3115
+```
+
+A temporary public URL can be added with `npx cloudflared tunnel --url http://127.0.0.1:3115`.
